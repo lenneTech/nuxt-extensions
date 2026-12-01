@@ -6,6 +6,43 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 the scheme in the README section "Versioning": MAJOR is the Nuxt major, MINOR is a change you have
 to act on when you update, PATCH is a fix or addition you can take as it is.
 
+## [4.0.9] - 2026-12-01
+
+Nothing to do when you update. An opt-in tenant context for nest-server's multi-tenancy, and a
+session check or JWT that arrives after a sign-out no longer signs the user back in.
+
+### Added
+
+- **Tenant context for nest-server's `multiTenancy` (`ltExtensions.tenant`, opt-in).**
+  `useLtTenant()` loads the signed-in user's tenants from an endpoint the project provides
+  (`mineEndpoint`, default `/tenants/mine`, answering `[{ id, name, role }]`), keeps the selection
+  in a cookie that SSR reads too, and offers `currentTenant`, `currentRole`, `hasTenantRole()`
+  (nest-server's role hierarchy, `roleHierarchy`), `load()`, `select()` and `clear()`. In the
+  browser every request to the API carries the selected tenant as `x-tenant-id` (`headerName`):
+  `$fetch`, `useFetch`, `ltAuthFetch`, the generated SDK and `useLtTusUpload()`. Never to Better
+  Auth's routes, offline sync, `mineEndpoint` or another origin, and never during SSR, where a
+  request passes `useLtTenant().headers`. The selection counts only for the user who made it;
+  `useLtAuth().signOut()` keeps it for that user's next sign-in, without the tenant's name.
+  `getLtTenantId()`, `getLtTenantHeaderFor()`, `clearLtTenant()` and `hasLtTenantRole()` are in
+  `/lib`. Without the option nothing changes. README, "Tenant Context".
+
+### Fixed
+
+- **Nothing started before a sign-out writes after it.** A `get-session` answer that
+  `validateSession()` was still waiting for when the user signed out went through `setUser()`:
+  name and e-mail were back in `lt-auth-state`, the page showed the user signed in again, and a
+  guest guard sent the login page on to the app. A JWT requested before the sign-out (the
+  background fetch after a session check, or the retry after a 401) was stored when it arrived
+  after it. Both are dropped now; a sign-in after the sign-out works as before.
+
+### Changed
+
+- Development dependencies: @types/node 26.6.11, vitest and @vitest/coverage-v8 5.1.2,
+  oxlint-tsgolint 7.0.2009, cross-spawn 7.1.2 (GHSA-ghv9-86vm-4v8m in the build tooling). The
+  workspace overrides moved to the newest patched versions, the glob ones widened for
+  GHSA-qxr8-q827-836c, and the lockfile was refreshed (among others @nuxt/icon 2.6.4). The
+  runtime dependency and peer ranges are unchanged; still tested against better-auth 1.7.19.
+
 ## [4.0.8] - 2026-11-26
 
 Nothing to do when you update. A maintenance release.

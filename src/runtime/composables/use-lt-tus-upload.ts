@@ -8,7 +8,7 @@
  */
 
 import { computed, ref, useRuntimeConfig } from '#imports';
-import { buildLtApiUrl } from '../lib/auth-state';
+import { buildLtApiUrl, getLtTenantHeaderFor } from '../lib/auth-state';
 import type { LtUploadItem, LtUploadOptions, LtUploadProgress, UseLtTusUploadReturn } from '../types';
 
 // Type for tus.Upload - import type only to avoid ESM issues
@@ -36,6 +36,19 @@ function resolveLtTusEndpoint(endpoint: string | undefined, resolveAgainstApi: b
     return endpoint;
   }
   return buildLtApiUrl(endpoint.startsWith('/') ? endpoint : `/${endpoint}`);
+}
+
+/**
+ * The upload's headers with the tenant header (`ltExtensions.tenant`) when the endpoint is on the
+ * API: nest-server stamps the upload into the tenant of the creating request. A header the caller
+ * set, in any spelling, is kept as it is: tus-js-client sends each key separately, and two
+ * spellings would reach the API as one header with two values.
+ */
+function withLtTenantTusHeaders(endpoint: string | undefined, headers: Record<string, string> | undefined): Record<string, string> | undefined {
+  const tenant = endpoint ? getLtTenantHeaderFor(endpoint) : {};
+  const given = new Set(Object.keys(headers ?? {}).map((name) => name.toLowerCase()));
+  const added = Object.entries(tenant).filter(([name]) => !given.has(name.toLowerCase()));
+  return added.length ? { ...Object.fromEntries(added), ...headers } : headers;
 }
 
 // Lazy-loaded tus module
@@ -168,10 +181,12 @@ export function useLtTusUpload(defaultOptions: LtUploadOptions = {}): UseLtTusUp
     // `{ lastResponse }` to `onSuccess` only from 4.2.0, and the peer range starts at 4.0.0.
     let fileId: string | undefined;
 
+    const endpoint = resolveLtTusEndpoint(options.endpoint || defaultConfig.endpoint, tusConfig?.resolveAgainstApi !== false);
+
     return new tus.Upload(item.file, {
       chunkSize: options.chunkSize || defaultConfig.chunkSize,
-      endpoint: resolveLtTusEndpoint(options.endpoint || defaultConfig.endpoint, tusConfig?.resolveAgainstApi !== false),
-      headers: options.headers,
+      endpoint,
+      headers: withLtTenantTusHeaders(endpoint, options.headers),
       metadata: {
         filename: item.file.name,
         filetype: item.file.type,

@@ -65,6 +65,7 @@ export function resetStubReactiveStores(): void {
   stateRefs.clear();
   cookieRefsPerCall = false;
   nuxtAppStub = {};
+  refreshNuxtDataCalls.length = 0;
 }
 
 export function useRuntimeConfig(): StubRuntimeConfig {
@@ -188,6 +189,14 @@ let nuxtAppStub: Record<string, unknown> = {};
 
 export function useNuxtApp(): Record<string, unknown> {
   return nuxtAppStub;
+}
+
+/** Calls of the `refreshNuxtData` stub, for assertions. Reset by `resetStubReactiveStores()`. */
+export const refreshNuxtDataCalls: unknown[][] = [];
+
+/** Minimal `refreshNuxtData` stub: records the call and resolves. */
+export async function refreshNuxtData(...args: unknown[]): Promise<void> {
+  refreshNuxtDataCalls.push(args);
 }
 
 /**

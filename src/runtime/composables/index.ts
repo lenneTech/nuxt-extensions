@@ -32,3 +32,6 @@ export { useLtAiPlaceholders } from './use-lt-ai-placeholders';
 
 // Offline Sync Composables
 export { useLtOfflineSync } from './use-lt-offline-sync';
+
+// Tenant Composables
+export { useLtTenant } from './use-lt-tenant';

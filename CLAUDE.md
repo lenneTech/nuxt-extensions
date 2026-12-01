@@ -53,6 +53,12 @@ src/
 |-----------|---------|
 | `useLtOfflineSync(model, options?)` | Offline read/write of one model in IndexedDB; push/pull against `/sync`, hints, conflicts, tabs, owner check |
 
+### Tenant context (nest-server multi-tenancy, opt-in)
+
+| Composable | Purpose |
+|-----------|---------|
+| `useLtTenant()` | The user's tenants (`mineEndpoint`), the selection (cookie, SSR-readable), `currentRole`, `hasTenantRole()`, `load()` / `select()` / `clear()`; the header on every API request in the browser |
+
 ## Module Configuration
 
 Configure in `nuxt.config.ts` (top-level key is `ltExtensions`):
@@ -88,6 +94,7 @@ export default defineNuxtConfig({
       enabled: false,                // opt-in: useLtOfflineSync() + sign-out cleanup
       basePath: '/sync',             // Must match the nest-server sync module
     },
+    tenant: false,                   // opt-in: true or { headerName, cookieName, mineEndpoint, roleHierarchy }
     formLabelAssociation: {
       enabled: true,                 // repair <label for> broken by an SSR/client useId() divergence
       maxRepairMs: 1500,             // how long to keep repairing deferred subtrees
@@ -231,6 +238,56 @@ lives in the nuxt-base-starter (DEV-3919).
 A service worker must never cache `/sync` or `/iam` responses (nest-server
 `src/core/modules/sync/SECURITY.md`).
 
+## Tenant Context
+
+`ltExtensions.tenant` is the frontend half of nest-server's `multiTenancy`: the selected tenant goes
+out as `x-tenant-id` (`headerName`) with every `fetch` in the browser (client plugin
+`tenant-header.client.ts`) and with TUS uploads. The decisions live in `lib/auth-state.ts` (section "Tenant Header"),
+`useLtTenant()` builds on them. Tests: `test/tenant-header.test.ts`, `test/use-lt-tenant.test.ts`,
+`test/tenant-module-options.test.ts`.
+
+- **Never send the header to Better-Auth's routes (`auth.basePath`).** With nest-server's default
+  `betterAuth.skipTenantCheck: true` a header there is validated, not ignored: a tenant the user is
+  no longer a member of fails `get-session` and `/token` with `LTNS_0103`, the session check itself.
+- **Never to offline sync (`sync.basePath`).** The engine sends the tenant of the data's scope
+  (`ltSyncScope`); an automatic header would push a change made under one tenant into another.
+  A tenant app passes `tenantId: currentTenantId.value` to `useLtOfflineSync()`.
+- **Wrap `globalThis.fetch`, never `globalThis.$fetch`.** In Nuxt 4 an app's `$fetch` and the one
+  `useFetch` uses are a constant imported from `#build/fetch`, taken before any plugin runs
+  (checked in 4.5.1, 4.6.4, 4.7.0); a `$fetch` wrapper reached none of them. That was the whole
+  cause of the first offers test failing (Dec 2026, 403 `LTNS_0105`: no header on `GET /offers`).
+  ofetch calls `globalThis.fetch` on every request, and so do `ltAuthFetch` and the generated SDK.
+- **`useRuntimeConfig()` at request time: browser fine, server not.** In the browser Nuxt keeps the
+  app as a singleton once the plugins ran (`callWithNuxt` → `nuxtAppCtx.set()`), so it answers
+  after an `await` too. The plugin still hands `nuxtApp.$config` to
+  `rememberLtClientRuntimeConfig()` as a safety net for a page without that app (several Nuxt
+  apps); `useLtRuntimeConfig()` falls back to it, in the browser only. During SSR it does throw
+  after an `await` (no `asyncContext`), which is why `useLtTenant()` builds its URLs at creation.
+- **Never during SSR, never from module scope on the server.** The globals and the module scope are
+  shared by every request Nitro serves at once; a server-side wrapper would hand one visitor's
+  tenant to another. `getLtTenantId()` answers `null` on the server; SSR code passes
+  `useLtTenant().headers`. `load()` on the server forwards the visitor's cookies (read when the
+  composable is created) to `mineEndpoint`.
+- **The selection is bound to the user who made it** (`{ id, name, userId }` in the cookie). An
+  expired session calls `clearUser()`, which deletes no cookie; without the binding the next user on
+  the device would send the previous user's tenant. Do not reduce the cookie to the bare id.
+- **`signOut()` keeps the selection, without the name** (`keepLtTenantIdOnly()`, since 4.0.9). The
+  same user signing in again must work in the tenant they had (DEV-4444): deleting it put them
+  silently into the first tenant of their list, with no `replacedTenant` notice, and a new record
+  went into the wrong tenant. The binding above keeps it from anybody else; dropping the name
+  leaves only opaque ids on a shared device, and `load()` writes the name back. The list is still
+  forgotten (it belongs to the session); `useLtTenant().clear()` forgets everything.
+- **`load()` while hydrating reuses the payload list but still reconciles the selection.** The
+  server never writes a deletion, so a selection the list no longer contains (last membership
+  lost) is still in the browser and must be deleted there. The `mineEndpoint` URL is built when the
+  composable is created: `load()` after an `await` during SSR has no context to build it.
+- **A header the caller set wins, in any spelling** (`Headers.has`, and a case-insensitive check
+  for TUS, whose headers go out key by key).
+- **`roleHierarchy` is resolved outside `defaultOptions`** (`resolveLtTenantOptions`), like the list
+  defaults of security.txt: `defu` would merge the default hierarchy into a project's own.
+- nest-server has no tenant model: `mineEndpoint` (default `/tenants/mine`) is the project's,
+  answering `[{ id, name, role }]` without a tenant header.
+
 ## Testing Helpers
 
 Playwright helpers, imported from `@lenne.tech/nuxt-extensions/testing` (the starter's E2E tests use
@@ -331,6 +388,14 @@ unchanged. That token is the session token, the value the API keeps in the httpO
   for the cached user. In 4.0.6 the guard `if (!isAuthenticated) return` swallowed it, and the
   visitor stayed on the protected page, shown as signed out, with every request failing (ng-base
   found the same gap in 22.1.4). `setUser()` and `clearUser()` reset the note.
+- **Nothing started before a sign-out writes after it** (since 4.0.9). `clearLtAuthCookies()`
+  counts the sign-outs (`getLtSignOutEpoch()`, internal); `validateSession()` compares the count
+  after every `await` and returns `false` without writing, `requestLtJwt()` returns `null` for a
+  JWT that arrived after one, so no caller (`switchToJwtMode()`, the 401 retry) stores it. Up to
+  4.0.8 a get-session answer that arrived after `signOut()` went through `setUser()`: name and
+  e-mail back in `lt-auth-state`, the user shown signed in, the login page redirected by a guest
+  guard (ng-base-starter reproduced it against ng-base 22.1.5). A new async path that writes the
+  auth state or a JWT checks the count the same way. `test/sign-out-race.test.ts` holds this.
 - **`useLtAuthClient().twoFactor.verify*` / `enable` / `disable`, `changePassword` and
   `signIn.social` strip a non-JWT `token` from the answer**, and `authenticateWithPasskey()`
   returns no `session`. Keep all of them: application code that never receives the session token

@@ -251,6 +251,9 @@ export default defineNuxtConfig({
       enabled: false,               // Enable useLtOfflineSync() and the sign-out cleanup
       basePath: '/sync',            // Must match the nest-server sync module
     },
+
+    // Tenant context for nest-server multi-tenancy (opt-in, see "Tenant Context" below)
+    tenant: false,                  // true, or { headerName, cookieName, mineEndpoint, roleHierarchy }
   },
 });
 ```
@@ -567,6 +570,11 @@ or `exposeTokenInBody`): the JWT of the session that is valid after the answer.
   The visitor can still be on a protected page then: the next request that answers 401 takes them
   to the login page, as it did for the cached user (since 4.0.7; in 4.0.6 that 401 was ignored,
   because nobody was signed in any more).
+- **Nothing started before a sign-out writes after it** (since 4.0.9). A `get-session` answer
+  that `validateSession()` was waiting for when the user signed out, or a JWT that was still on its
+  way from `/iam/token`, is dropped. Up to 4.0.8 the late answer put the user back into
+  `lt-auth-state`: the page showed them signed in again, and a guest guard sent the login page on
+  to the app. A sign-in after the sign-out is not affected.
 - **`useLtAuthClient().twoFactor.verifyTotp()`, `verifyBackupCode()`, `enable()`, `disable()`
   and `changePassword()` return no session token.** A JWT in the answer stays, and the client
   stores it in `lt-jwt-token` (since 4.0.5); the auth mode is left as it is. From nest-server
@@ -1312,6 +1320,82 @@ sign-out flow that bypasses `useLtAuth().signOut()` must do the same itself:
 `pendingCount` lets the app warn before signing out. A service worker must never cache responses
 of `/sync` or `/iam` (nest-server `src/core/modules/sync/SECURITY.md`).
 
+## Tenant Context
+
+The frontend half of nest-server's **multi-tenancy** (`multiTenancy` in its config): nest-server
+selects the tenant of a request by a header, and this module sends the user's selected tenant with
+every API request in the browser. Opt-in; without the option nothing changes.
+
+```typescript
+// nuxt.config.ts
+ltExtensions: {
+  tenant: true, // or with options:
+  // tenant: {
+  //   headerName: 'x-tenant-id',           // must match multiTenancy.headerName
+  //   cookieName: 'lt-tenant',             // <prefix>-tenant with NUXT_PUBLIC_COOKIE_PREFIX
+  //   mineEndpoint: '/tenants/mine',       // the project's list of the user's tenants
+  //   roleHierarchy: { member: 1, manager: 2, owner: 3 }, // must match multiTenancy.roleHierarchy
+  // },
+}
+```
+
+nest-server has no tenant model, so **the project provides `mineEndpoint`**: a `GET` that answers
+the signed-in user's tenants as `[{ id, name, role }]` (`_id` counts as `id`), without needing a
+tenant header (`@SkipTenantCheck()`).
+
+```vue
+<script setup lang="ts">
+const { currentTenant, hasTenantRole, load, replacedTenant, select, tenants } = useLtTenant();
+await load(); // e.g. in a layout or middleware, once the user is signed in
+</script>
+
+<template>
+  <p v-if="replacedTenant">"{{ replacedTenant.name }}" is no longer available; switched to "{{ currentTenant?.name }}".</p>
+  <USelect :model-value="currentTenant?.id" :items="tenants.map((t) => ({ label: t.name, value: t.id }))" @update:model-value="select" />
+  <UButton v-if="hasTenantRole('owner')">Settings</UButton>
+</template>
+```
+
+**`useLtTenant()`:** `tenants`, `currentTenantId` (from the cookie, also during SSR),
+`currentTenant`, `currentRole`, `hasTenantRole(role)`, `load()`, `select(id)`, `clear()`,
+`replacedTenant`, `isLoading`, `headers`.
+
+- `load()` asks `mineEndpoint`. A selection the list no longer contains is replaced by the first
+  tenant and named in `replacedTenant` for a notice; without a selection the first tenant is
+  selected. A failed request throws and keeps the selection.
+- `select(id)` stores the selection, then calls `refreshNuxtData()`, so the page's data comes from
+  the new tenant.
+- `hasTenantRole(role)` decides as nest-server decides `@Roles()`: a role of `roleHierarchy` by level
+  (a higher one includes the lower ones), any other role by exact match. It is a UX gate; the API
+  decides with the membership it reads itself.
+- `useLtAuth().signOut()` forgets the list and keeps the selection for the same user's next
+  sign-in, without the tenant's name (only the tenant's and the user's id stay on the device;
+  `load()` writes the name back). `clear()` forgets the selection too, for an app that wants
+  that on sign-out.
+
+**Which requests carry the header.** In the browser, every request to a URL under the API base:
+a client plugin wraps `globalThis.fetch`, which `$fetch`, `useFetch`, `ltAuthFetch` and the
+generated SDK (`@hey-api/client-fetch`) all call, and `useLtTusUpload()` adds it to its uploads.
+(Not `globalThis.$fetch`: in Nuxt 4 an app's `$fetch` is a constant imported from
+`#build/fetch`, which a later wrapper never reaches.) Never:
+
+| Request | Why not |
+|---------|---------|
+| Better-Auth's routes (`auth.basePath`) | nest-server validates a header it finds there; a tenant the user lost would fail the session check itself |
+| Offline sync (`sync.basePath`) | The engine sends the tenant of the data's scope: pass `tenantId: currentTenantId.value` to `useLtOfflineSync()` |
+| `mineEndpoint` | It lists the tenants without one |
+| Another origin | Not the API |
+| A request that sets the header itself (any spelling) | The caller's value wins |
+| Anything during SSR | The server's globals are shared by every request Nitro serves at once; pass `useLtTenant().headers` yourself |
+
+**Whose selection it is.** The cookie holds the tenant together with the user who selected it. For
+anybody else it counts as no selection: after an expired session (which deletes no cookie) the next
+user on the device never sends the previous user's tenant, after a sign-out it starts in its own
+first tenant. The same user signing in again keeps it.
+
+Outside a component: `getLtTenantId()`, `getLtTenantHeaderFor(url)`, `clearLtTenant()` and
+`hasLtTenantRole()` from `@lenne.tech/nuxt-extensions/lib`.
+
 ## i18n Support
 
 The package works **with or without** `@nuxtjs/i18n`:
@@ -1346,6 +1430,7 @@ The package works **with or without** `@nuxtjs/i18n`:
 | `useLtAiPlaceholders()` | Loads the backend's `{{placeholder}}` registry |
 | `useLtAiAdmin()` | Admin CRUD for connections, preferences, budget limits, slots, prompt hints, interactions |
 | `useLtOfflineSync()` | Offline read/write of one model, synced with the nest-server sync module (opt-in) |
+| `useLtTenant()` | Tenant context for nest-server multi-tenancy: list, selection, role check, header on every API request (opt-in) |
 
 ### Components
 

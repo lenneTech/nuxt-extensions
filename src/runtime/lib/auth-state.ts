@@ -13,7 +13,54 @@
  */
 
 import { useRuntimeConfig } from '#imports';
-import type { LtAuthMode, LtAuthState, LtUserInput } from '../types';
+import type { LtAuthMode, LtAuthState, LtTenantRuntimeConfig, LtTenantSelection, LtUserInput } from '../types';
+import { LT_TENANT_COOKIE_DEFAULT, LT_TENANT_COOKIE_MAX_AGE } from './tenant-options';
+
+// =============================================================================
+// Runtime Config outside the Nuxt context (client)
+// =============================================================================
+
+/**
+ * The app's runtime config, kept as a safety net for the tenant header in the browser.
+ *
+ * The header is decided per request, outside any component. In the browser Nuxt keeps its app as
+ * a singleton once the plugins ran (`callWithNuxt` → `nuxtAppCtx.set()`), so `useRuntimeConfig()`
+ * normally answers there even after an `await`; it throws (NUXT_E1001) only where no app is set,
+ * e.g. with several Nuxt apps on one page. Every reader's `catch` would turn that throw into
+ * "tenant context off" and send the request without the header, so the plugin hands the config in
+ * once. (The offers 403 `LTNS_0105` of Dec 2026 had another cause: the `$fetch` wrapper the plugin
+ * used then was never reached, see `tenant-header.client.ts`.)
+ *
+ * Client only: on the server the module scope is shared by every request Nitro serves at once.
+ */
+let ltClientRuntimeConfig: null | Record<string, any> = null;
+
+/** INTERNAL: hand in the app's runtime config (`nuxtApp.$config`) once, in a client plugin. */
+export function rememberLtClientRuntimeConfig(config: unknown): void {
+  if (import.meta.client && config && typeof config === 'object') {
+    ltClientRuntimeConfig = config as Record<string, any>;
+  }
+}
+
+/** INTERNAL — test-only: forget the remembered runtime config. */
+export function resetLtClientRuntimeConfig(): void {
+  ltClientRuntimeConfig = null;
+}
+
+/**
+ * `useRuntimeConfig()`, or in the browser outside the Nuxt context the config a plugin remembered.
+ * Throws like `useRuntimeConfig()` when neither is there, so every caller keeps its `catch`.
+ */
+function useLtRuntimeConfig(): Record<string, any> {
+  try {
+    return useRuntimeConfig() as Record<string, any>;
+  } catch (error) {
+    if (import.meta.client && ltClientRuntimeConfig) {
+      return ltClientRuntimeConfig;
+    }
+    throw error;
+  }
+}
 
 // =============================================================================
 // Cookie Name Resolution
@@ -84,7 +131,7 @@ export function resolveLtCookiePrefix(pub: null | Record<string, any> | undefine
  */
 export function getLtAuthCookieNames(): { state: string; token: string } {
   try {
-    const runtimeConfig = useRuntimeConfig();
+    const runtimeConfig = useLtRuntimeConfig();
     const pub = runtimeConfig.public as Record<string, any>;
     const configured = pub?.ltExtensions?.auth?.cookieNames;
     const prefix = resolveLtCookiePrefix(pub);
@@ -262,7 +309,7 @@ export function isLocalDevApiProxy(): boolean {
  */
 function isLtApiProxyConfigured(): boolean {
   try {
-    const runtimeConfig = useRuntimeConfig();
+    const runtimeConfig = useLtRuntimeConfig();
     const apiProxy = (runtimeConfig.public as Record<string, unknown>)?.apiProxy;
 
     // Explicit configuration: NUXT_PUBLIC_API_PROXY=true
@@ -348,7 +395,7 @@ export interface LtApiUrlResolution {
  * Throws when called outside a Nuxt runtime-config context; callers catch.
  */
 export function resolveLtApiBaseUrl(): LtApiUrlResolution {
-  const runtimeConfig = useRuntimeConfig();
+  const runtimeConfig = useLtRuntimeConfig();
   const publicUrl = (runtimeConfig.public as Record<string, string>).apiUrl || '';
   const authBaseURL = (runtimeConfig.public as Record<string, any>)?.ltExtensions?.auth?.baseURL || '';
 
@@ -610,6 +657,23 @@ export function setLtJwtToken(token: string | null): void {
 }
 
 /**
+ * How often this tab signed out (client only, since 4.0.9). {@link clearLtAuthCookies} raises it,
+ * so an explicit sign-out, the 401 interceptor's and the one of `validateSession()` all count.
+ *
+ * Work started before a sign-out can finish after it: a get-session answer `validateSession()`
+ * waits for, a JWT from `/token`. Written then, it put the user back into `lt-auth-state` (the page
+ * showed them signed in, and a guest guard sent the login page away) or stored a JWT of the session
+ * that just ended (ng-base 22.1.5 has the same hole). Such work reads the count when it starts and
+ * writes nothing when it changed. Internal: not exported from `/lib`.
+ */
+let ltSignOutEpoch = 0;
+
+/** @internal See {@link ltSignOutEpoch}. */
+export function getLtSignOutEpoch(): number {
+  return ltSignOutEpoch;
+}
+
+/**
  * Hard-delete all auth cookies on logout.
  *
  * This is the single source of truth for "remove every auth cookie this
@@ -627,6 +691,8 @@ export function setLtJwtToken(token: string | null): void {
  */
 export function clearLtAuthCookies(): void {
   if (import.meta.server) return;
+  // Whatever was started for the session that ends here writes nothing after it (see ltSignOutEpoch)
+  ltSignOutEpoch++;
 
   const { state: stateCookieName, token: tokenCookieName } = getLtAuthCookieNames();
   const secure = globalThis.location?.protocol === 'https:' ? '; secure' : '';
@@ -789,6 +855,7 @@ export function resetLtJwtServedState(): void {
  * @param basePath - The auth API base path; `auth.basePath` from the runtime config when omitted
  */
 export async function requestLtJwt(basePath?: string): Promise<null | string> {
+  const epoch = ltSignOutEpoch;
   if (import.meta.client && ltJwtServed && (await ltJwtServed) === false) {
     return null;
   }
@@ -802,7 +869,8 @@ export async function requestLtJwt(basePath?: string): Promise<null | string> {
     }
     const data = (await response.json()) as null | { token?: unknown };
     const token = data?.token;
-    return isLtJwtShaped(token) ? token : null;
+    // A JWT of a session that ended while it was on its way is stored by no caller (see ltSignOutEpoch)
+    return isLtJwtShaped(token) && epoch === ltSignOutEpoch ? token : null;
   } catch {
     return null;
   }
@@ -832,6 +900,186 @@ export function isLtAuthenticated(): boolean {
   // Duplicate-tolerant read: true when ANY auth-state cookie carries a user,
   // so a stale `{ user: null }` twin can't mask a valid session.
   return !!resolveLtAuthState(document.cookie)?.user;
+}
+
+// =============================================================================
+// Tenant Header (nest-server multi-tenancy, opt-in via `ltExtensions.tenant`)
+// =============================================================================
+//
+// Here and not in a module of its own: `ltAuthFetch` below adds the header, and the helpers need
+// the URL and cookie functions above, so a separate module would import this one and be imported
+// by it. `useLtTenant()` builds on these.
+
+/** The tenant configuration, or `null` when the tenant context is off (or no runtime config exists). */
+export function getLtTenantConfig(): LtTenantRuntimeConfig | null {
+  try {
+    const tenant = (useLtRuntimeConfig().public as Record<string, any>)?.ltExtensions?.tenant as LtTenantRuntimeConfig | undefined;
+    return tenant?.enabled ? tenant : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Name of the cookie that keeps the selected tenant: a configured name other than the default
+ * wins, otherwise `<prefix>-tenant` with `NUXT_PUBLIC_COOKIE_PREFIX`, otherwise `lt-tenant`, the
+ * same rule as {@link getLtAuthCookieNames}.
+ */
+export function getLtTenantCookieName(config: LtTenantRuntimeConfig | null = getLtTenantConfig()): string {
+  const configured = config?.cookieName;
+  if (configured && configured !== LT_TENANT_COOKIE_DEFAULT) {
+    return configured;
+  }
+  try {
+    const prefix = resolveLtCookiePrefix(useLtRuntimeConfig().public as Record<string, any>);
+    return prefix ? `${prefix}-tenant` : LT_TENANT_COOKIE_DEFAULT;
+  } catch {
+    return LT_TENANT_COOKIE_DEFAULT;
+  }
+}
+
+/** A stored tenant selection, or `null` for anything else (the cookie is client-writable). */
+export function toLtTenantSelection(value: unknown): LtTenantSelection | null {
+  if (!value || typeof value !== 'object') {
+    return null;
+  }
+  const { id, name, userId } = value as Record<string, unknown>;
+  if (typeof id !== 'string' || !id || typeof userId !== 'string' || !userId) {
+    return null;
+  }
+  return typeof name === 'string' ? { id, name, userId } : { id, userId };
+}
+
+/** The tenant selection in a `Cookie` header / `document.cookie` string, or `null`. */
+export function readLtTenantSelection(cookieString: string, cookieName: string = getLtTenantCookieName()): LtTenantSelection | null {
+  const prefix = `${cookieName}=`;
+  for (const entry of (cookieString || '').split('; ')) {
+    if (!entry.startsWith(prefix)) continue;
+    try {
+      const selection = toLtTenantSelection(JSON.parse(decodeURIComponent(entry.slice(prefix.length))));
+      if (selection) {
+        return selection;
+      }
+    } catch {
+      // Skip malformed cookie entries
+    }
+  }
+  return null;
+}
+
+/**
+ * The selected tenant of the signed-in user, read from the browser cookies. `null` on the server
+ * (the module scope is shared across requests there), without a signed-in user, and for a
+ * selection another user made.
+ */
+export function getLtTenantId(config: LtTenantRuntimeConfig | null = getLtTenantConfig()): null | string {
+  if (!import.meta.client || !config) {
+    return null;
+  }
+  const selection = readLtTenantSelection(document.cookie, getLtTenantCookieName(config));
+  const userId = resolveLtAuthState(document.cookie)?.user?.id;
+  return selection && userId !== undefined && userId !== null && String(userId) === selection.userId ? selection.id : null;
+}
+
+/**
+ * Whether the tenant header belongs on a request to `url`: under the API base (as
+ * {@link buildLtApiUrl} builds it), but not
+ *
+ * - Better-Auth's own routes (`auth.basePath`): nest-server validates a header it finds there, so a
+ *   tenant the user is no longer a member of would fail the session check itself;
+ * - offline sync (`sync.basePath`, when sync is on): the engine sends the tenant of the data's own
+ *   scope, and a change made under one tenant must never go out under another;
+ * - `mineEndpoint`, which lists the tenants without one.
+ */
+export function isLtTenantScopedUrl(url: string, config: LtTenantRuntimeConfig | null = getLtTenantConfig()): boolean {
+  if (!config || !url) {
+    return false;
+  }
+  try {
+    const { baseUrl } = resolveLtApiBaseUrl();
+    if (!baseUrl) {
+      return false;
+    }
+    let target = url.split(/[?#]/, 1)[0]!;
+    // An absolute URL on the app's own origin (the dev proxy's base is the relative `/api`)
+    const origin = import.meta.client ? globalThis.location?.origin : undefined;
+    if (origin && !baseUrl.startsWith(origin) && target.startsWith(`${origin}/`)) {
+      target = target.slice(origin.length);
+    }
+    if (target !== baseUrl && !target.startsWith(`${baseUrl}/`)) {
+      return false;
+    }
+    const path = target.slice(baseUrl.length) || '/';
+    const within = (base: string | undefined): boolean => {
+      const bare = (base || '').replace(/\/+$/, '');
+      return !!bare && (path === bare || path.startsWith(`${bare}/`));
+    };
+    const pub = (useLtRuntimeConfig().public as Record<string, any>)?.ltExtensions;
+    if (within(pub?.auth?.basePath || '/iam')) {
+      return false;
+    }
+    if (pub?.sync?.enabled && within(pub.sync.basePath || '/sync')) {
+      return false;
+    }
+    return path.replace(/\/+$/, '') !== config.mineEndpoint.replace(/\/+$/, '');
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * `{ [headerName]: tenantId }` for a request to `url`, or `{}`: when the tenant context is off, on
+ * the server, without a selection of the signed-in user, or for a URL the header does not belong on
+ * (see {@link isLtTenantScopedUrl}).
+ */
+export function getLtTenantHeaderFor(url: string): Record<string, string> {
+  const config = getLtTenantConfig();
+  if (!config || !isLtTenantScopedUrl(url, config)) {
+    return {};
+  }
+  const tenantId = getLtTenantId(config);
+  return tenantId ? { [config.headerName]: tenantId } : {};
+}
+
+/** Add the tenant header for `url` to `headers`, never replacing one the caller set (in any spelling). */
+export function applyLtTenantHeader(url: string, headers: Headers): void {
+  for (const [name, value] of Object.entries(getLtTenantHeaderFor(url))) {
+    if (!headers.has(name)) {
+      headers.set(name, value);
+    }
+  }
+}
+
+/**
+ * Delete the tenant cookie (client only), for a sign-out that should forget the tenant as well.
+ * `useLtAuth().signOut()` keeps it since 4.0.9 (see {@link keepLtTenantIdOnly}). Not needed for
+ * correctness: a selection counts only for the user who made it.
+ */
+export function clearLtTenant(): void {
+  if (!import.meta.client) return;
+  const name = getLtTenantCookieName();
+  const secure = globalThis.location?.protocol === 'https:' ? '; secure' : '';
+  document.cookie = `${name}=; path=/; max-age=0; samesite=lax${secure}`;
+}
+
+/**
+ * Keep the tenant selection over a sign-out, without the tenant's name (client only, since 4.0.9).
+ *
+ * `useLtAuth().signOut()` calls it. The same user signing in again works in the tenant they had
+ * selected: deleting it put them silently into the first tenant of their list, with no notice
+ * (nothing was replaced), where a new record could end up in the wrong tenant. The selection
+ * counts only for the user who made it (`userId`), so another account on the device starts in its
+ * own first tenant. The name is left out, so the device keeps only the two ids; `load()` writes it
+ * back. Internal: not exported from `/lib`.
+ */
+export function keepLtTenantIdOnly(): void {
+  if (!import.meta.client) return;
+  const name = getLtTenantCookieName();
+  const selection = readLtTenantSelection(document.cookie, name);
+  if (!selection || selection.name === undefined) return;
+  const secure = globalThis.location?.protocol === 'https:' ? '; secure' : '';
+  const kept = encodeURIComponent(JSON.stringify({ id: selection.id, userId: selection.userId }));
+  document.cookie = `${name}=${kept}; path=/; max-age=${LT_TENANT_COOKIE_MAX_AGE}; samesite=lax${secure}`;
 }
 
 // =============================================================================
@@ -989,6 +1237,8 @@ export function createLtAuthFetchFor(options: LtAuthFetchOptions) {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
     const jwtMode = state.mode() === 'jwt';
     const headers = new Headers(init?.headers);
+    // The tenant of the signed-in user, when the tenant context is on (`ltExtensions.tenant`)
+    applyLtTenantHeader(url, headers);
     const sentToken = jwtMode ? state.jwtToken() : null;
     if (sentToken) {
       headers.set('Authorization', `Bearer ${sentToken}`);

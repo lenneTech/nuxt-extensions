@@ -1,4 +1,5 @@
 import type { LtSyncModuleOptions } from './sync';
+import type { LtTenantModuleOptions, LtTenantRuntimeConfig } from './tenant';
 
 // =============================================================================
 // Module Configuration Types
@@ -182,6 +183,8 @@ export interface LtExtensionsModuleOptions {
   securityTxt?: LtSecurityTxtOptions;
   /** Offline sync with the nest-server sync module (opt-in) */
   sync?: LtSyncModuleOptions;
+  /** Tenant context for nest-server's multi-tenancy (opt-in; `true` takes every default) */
+  tenant?: boolean | LtTenantModuleOptions;
   /** TUS upload module configuration */
   tus?: LtTusModuleOptions;
 }
@@ -423,6 +426,7 @@ export interface LtExtensionsPublicRuntimeConfig {
       basePath: string;
       enabled: boolean;
     };
+    tenant: LtTenantRuntimeConfig;
     tus: {
       defaultChunkSize: number;
       defaultEndpoint: string;

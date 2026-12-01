@@ -131,8 +131,11 @@ overrides:
   # copy. Still latent.
   # Verified 2026-11-26: unchanged — no new brace-expansion advisory, 2.1.8 / 5.1.0 still the newest in their majors;
   # fresh resolves with and without the block both pick one 5.1.0, no 2.x copy. Still latent.
+  # Raised 2026-12-01: 5.x target 5.1.0 -> 5.1.2 (2026-11-30T06:14Z, the newest 5.x, no advisory attached; 5.1.1 pads a
+  # sequence only when an endpoint is zero-padded, 5.1.2 skips the escape regexes when there is nothing to replace),
+  # keys and the 2.x target unchanged (2.1.8 is still the newest 2.x) — no new brace-expansion advisory.
   'brace-expansion@>=2.0.0 <2.1.7': '2.1.8'
-  'brace-expansion@>=5.0.0 <5.0.12': '5.1.0'
+  'brace-expansion@>=5.0.0 <5.0.12': '5.1.2'
   # `minimatch@>=5.0.0 <10.2.6` -> 10.2.6 was removed on 2026-10-24. It existed because only
   # brace-expansion 5.x carried the fix for GHSA-mh99-v99m-4gvg, so every minimatch 5.x/9.x
   # consumer was lifted ACROSS majors onto minimatch 10. The advisory now lists a 2.x fix
@@ -220,8 +223,15 @@ overrides:
   # the tree). `readdir-glob>minimatch` still LOAD-BEARING: archiver 8.0.0 (latest) still requests readdir-glob
   # `^3.0.0`; a fresh resolve without the block brings back minimatch 10.2.6, and `pnpm audit` reports
   # GHSA-g3hv-75wg-m249 (now also listed via @nuxt/ui > @nuxt/icon > @nuxt/devtools-kit > nitropack, same root).
-  '@vercel/nft>glob@<14.0.2': '14.0.6'
-  'archiver-utils>glob@<14.0.2': '14.0.6'
+  #
+  # 2026-12-01: both glob KEYS widened `<14.0.2` -> `<14.0.6` for GHSA-qxr8-q827-836c (moderate, published
+  # 2026-12-01, glob >=13.0.5 <=14.0.5, first patched 14.0.6). The old keys let a 14.0.2-14.0.5 copy slip past;
+  # audit stayed clean only because the target already was 14.0.6. Targets 14.0.6 -> 14.0.7 (2026-11-29T19:20Z,
+  # the newest 14.x, no advisory attached; it requests minimatch `^11.0.5`). minimatch target HELD at 11.0.9:
+  # 11.0.10 (2026-11-30T19:39Z) was younger than 24h on this run, and glob 14.0.7's `^11.0.5` takes 11.0.9 under
+  # the 24h gate, so no second copy today. Raise it to the newest 11.x on the next run.
+  '@vercel/nft>glob@<14.0.6': '14.0.7'
+  'archiver-utils>glob@<14.0.6': '14.0.7'
   'readdir-glob>minimatch@<11.0.1': '11.0.9'
   # tar — five advisories in one line (GHSA-23hp-3jrh-7fpw critical: decompression/parse DoS via
   # unlimited input; GHSA-8x88-c5mf-7j5w, GHSA-w8wr-v893-vjvp, GHSA-gvwx-54wh-qm9j,
@@ -243,7 +253,10 @@ overrides:
   # fresh resolves with and without the block identical, still latent.
   # Verified 2026-11-26: unchanged — no new tar advisory, 7.5.23 still the newest 7.x; fresh resolves with and
   # without the block identical, still latent.
-  'tar@<7.5.21': '7.5.23'
+  # Raised 2026-12-01: target 7.5.23 -> 7.5.24 (2026-11-26T17:40Z, the newest 7.x, no advisory attached), key
+  # unchanged — no new tar advisory. @mapbox/node-pre-gyp's `^7.4.0` intersects the key, so 7.5.23 would have held
+  # tar below the free resolve.
+  'tar@<7.5.21': '7.5.24'
   # shell-quote — two advisories in one line, both via nuxt > @nuxt/devtools > launch-editor
   # (requests ^1.8.4, which intersects the key, so the target is a PIN, not a floor):
   #   - GHSA-395f-4hp3-45gv (high, CWE-407) — quadratic-complexity DoS in parse(), patched 1.9.0
@@ -368,7 +381,10 @@ overrides:
   # resolves with and without the block both yield one 8.5.33 copy (no downgrade lock).
   # Verified 2026-11-26: unchanged — no new postcss advisory, 8.5.33 still the newest 8.x; fresh resolves with and
   # without the block both yield one 8.5.33 copy (no downgrade lock).
-  'postcss@<8.5.23': '8.5.33'
+  # Raised 2026-12-01: target 8.5.33 -> 8.5.34 (2026-11-27T09:27Z, the newest 8.x, no advisory attached), key
+  # unchanged — no new postcss advisory since GHSA-fxqj-rqcc-2cmp. 8.5.33 would have split postcss again:
+  # autoprefixer's peer (inside the key) pinned, the free resolve on 8.5.34.
+  'postcss@<8.5.23': '8.5.34'
   # nanoid 3.x — GHSA-2v37-7h3g-55p8 (HIGH, custom generators loop indefinitely when size is 0,
   # patched 3.3.18), GHSA-28wg-ghj8-5hjv (HIGH, non-secure generators loop with a negative size,
   # patched 3.3.16) and GHSA-xwg4-73v4-xw9w (HIGH, integer overflow, patched 3.3.12). Only the
@@ -541,8 +557,11 @@ overrides:
   # one 3.35.0 copy.
   # Verified 2026-11-26: unchanged — no new @tiptap/core or @tiptap/pm advisory, 3.35.0 still the newest 3.x for both;
   # fresh resolves with and without the block both put the whole family (37 packages) on one 3.35.0 copy.
-  '@tiptap/core@<3.30.5': '3.35.0'
-  '@tiptap/pm@<3.30.5': '3.35.0'
+  # Raised 2026-12-01: both targets 3.35.0 -> 3.35.1 (2026-11-27T12:59Z, the newest 3.x for both), keys unchanged —
+  # no new @tiptap/core or @tiptap/pm advisory. 3.35.0 would have become a downgrade lock: @nuxt/ui 4.13.1's
+  # `^3.33.0` dependencies take 3.35.1 on a resolve without the lockfile, while the `^3` peer stays pinned.
+  '@tiptap/core@<3.30.5': '3.35.1'
+  '@tiptap/pm@<3.30.5': '3.35.1'
   # `simple-git@<4.0.1` -> 4.0.2 (two critical, two high advisories in the 3.x line) was removed on
   # 2026-10-24, together with its patch: simple-git left the tree. Its only parent was
   # @nuxt/devtools 3.4.2; 3.4.3 and later no longer depend on it, and nuxt 4.6.2 requests
@@ -573,7 +592,11 @@ overrides:
   # resolves with and without the block both yield one 1.2.4 copy.
   # Verified 2026-11-26: unchanged — no new source-map-js advisory, 1.2.4 still the newest 1.x; fresh resolves with
   # and without the block both yield one 1.2.4 copy.
-  'source-map-js@>=1.0.0 <1.2.2': '1.2.4'
+  # Raised 2026-12-01: target 1.2.4 -> 1.3.0 (2026-11-29T22:53Z, the newest 1.x, no advisory attached; adds
+  # `SourceMapConsumer#ignoreList` and fixes index-map handling), key unchanged — no new source-map-js advisory.
+  # postcss 8.5.34 requests `^1.2.4` and takes 1.3.0, so a 1.2.4 target would have held the consumers inside the key
+  # (`^1.0.1` / `^1.2.1`) on a second copy.
+  'source-map-js@>=1.0.0 <1.2.2': '1.3.0'
 
 # No `minimumReleaseAge` is set in this repo, so pnpm 11's built-in 24h default applies in LOOSE
 # mode: an immature pick is not blocked — pnpm appends it to a `minimumReleaseAgeExclude` list and
@@ -630,4 +653,7 @@ peerDependencyRules:
     #
     # Verified 2026-11-26: unchanged — 0.3.5 still the newest 0.3.x and the version the fresh resolve picks, mkdist
     # 2.4.1 still the newest and still `^0.1.1`.
-    'mkdist>vue-sfc-transformer': '0.3.5'
+    #
+    # 2026-12-01: 0.3.5 -> 0.3.6 (2026-11-29T16:11Z, the newest 0.3.x): the in-range refresh moves the tree there
+    # (module-builder 1.0.4 `^0.3.1`), while mkdist 2.4.1, still the newest, keeps `^0.1.1`.
+    'mkdist>vue-sfc-transformer': '0.3.6'

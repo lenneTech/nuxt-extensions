@@ -20,7 +20,10 @@ import {
   getLtApiBase,
   getLtAuthCookieNames,
   getLtJwtToken,
+  getLtSignOutEpoch,
+  getLtTenantConfig,
   isLtJwtShaped,
+  keepLtTenantIdOnly,
   noteLtJwtServedBy,
   noteLtJwtServedByPayload,
   requestLtJwt,
@@ -29,6 +32,7 @@ import {
   toLtStoredAuthState,
   warnLtAdminPluginUnserved,
 } from '../../lib/auth-state';
+import { LT_TENANT_LIST_STATE_KEY, LT_TENANT_REPLACED_STATE_KEY } from '../../lib/tenant-options';
 import { useLtAuthClient } from '../use-lt-auth-client';
 
 /**
@@ -223,6 +227,12 @@ export function useLtAuth(): UseLtAuthReturn {
   // SSR-safe shared features state (useState is isolated per request on server, shared on client)
   const features = useState<Record<string, boolean | number | string[]>>('lt-auth-features', () => ({}));
   const featuresFetched = useState<boolean>('lt-auth-features-fetched', () => false);
+
+  // What `useLtTenant()` keeps (only with `ltExtensions.tenant`), for `signOut()` to forget.
+  // Taken here, while the Nuxt context exists: `signOut()` runs after an `await`.
+  const tenantState = getLtTenantConfig()
+    ? { list: useState<unknown>(LT_TENANT_LIST_STATE_KEY, () => null), replaced: useState<unknown>(LT_TENANT_REPLACED_STATE_KEY, () => null) }
+    : null;
 
   /**
    * Set user data after successful login/signup
@@ -505,11 +515,18 @@ export function useLtAuth(): UseLtAuthReturn {
    * Both cached-user fallbacks read the duplicate-tolerant `resolvedAuthState`, not
    * the raw `useCookie` ref: when host-only and domain-scoped twins disagree the ref
    * may hold the empty one, and on the server nothing reconciles the two.
+   *
+   * A sign-out while it waits ends it with `false` and nothing written (since 4.0.9): the answer
+   * belongs to the session that ended (see `getLtSignOutEpoch()` in `lib/auth-state.ts`).
    */
   async function validateSession(): Promise<boolean> {
     if (import.meta.server) {
       return !!resolvedAuthState.value?.user;
     }
+
+    // A get-session answer that arrives after a sign-out would put the user back into the auth state
+    const epoch = getLtSignOutEpoch();
+    const signedOutMeanwhile = (): boolean => getLtSignOutEpoch() !== epoch;
 
     try {
       // Try to get session from Better Auth
@@ -535,6 +552,10 @@ export function useLtAuth(): UseLtAuthReturn {
             { immediate: true },
           );
         });
+      }
+
+      if (signedOutMeanwhile()) {
+        return false;
       }
 
       // If session has user data, update our state. Merge onto the cached user
@@ -564,7 +585,11 @@ export function useLtAuth(): UseLtAuthReturn {
         // (a sign-in that does not refetch it), so a direct get-session has to confirm it before
         // anybody is signed out. JWT mode with a stored JWT does not depend on the cookie session.
         const answeredWithoutSession = !session.value.isPending && !session.value.error;
-        if (answeredWithoutSession && !(isJwtMode.value && jwtToken.value) && (await probeSession()) === false) {
+        const probed = answeredWithoutSession && !(isJwtMode.value && jwtToken.value) ? await probeSession() : null;
+        if (signedOutMeanwhile()) {
+          return false;
+        }
+        if (probed === false) {
           clearUser();
           // The visitor may still be on a protected page. Up to 4.0.5 the first 401 there took them
           // to the login page, but the interceptor ignores a 401 without a signed-in user: the note
@@ -704,6 +729,10 @@ export function useLtAuth(): UseLtAuthReturn {
    * for at most a few seconds, and once signed out deletes every local sync record, cursor and
    * unsent change: the device holds personal data the server no longer controls (nest-server
    * `SECURITY.md`). An expired session does NOT come through here and deletes nothing.
+   *
+   * With the tenant context (`ltExtensions.tenant`) it forgets the loaded tenant list and keeps the
+   * selected tenant without its name (since 4.0.9; `keepLtTenantIdOnly()`), so the same user signing
+   * in again works in it. `useLtTenant().clear()` forgets the selection too.
    */
   const signOut = async (options?: any) => {
     isLoading.value = true;
@@ -715,6 +744,12 @@ export function useLtAuth(): UseLtAuthReturn {
       const result = await authClient.signOut(options);
       // Clear user data on logout
       clearUser();
+      // The list belongs to the session; the selection stays for this user's next sign-in, by id only
+      if (tenantState) {
+        keepLtTenantIdOnly();
+        tenantState.list.value = null;
+        tenantState.replaced.value = null;
+      }
       if (sync) {
         const { deleteLtSyncDatabase } = await import('../../lib/sync-store');
         await deleteLtSyncDatabase().catch((error: unknown) => console.error('[LtAuth] Could not delete the local offline-sync data on sign-out:', error));

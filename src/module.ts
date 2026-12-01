@@ -9,11 +9,12 @@ import { addComponent, addImports, addPlugin, addRouteMiddleware, addServerHandl
 import { pathToFileURL } from 'node:url';
 
 import { SECURITY_TXT_DEFAULT_CONTACT, SECURITY_TXT_DEFAULT_LANGUAGES, SECURITY_TXT_DEFAULT_VALID_DAYS, SECURITY_TXT_PATH } from './runtime/server/lib/security-txt';
+import { resolveLtTenantOptions } from './runtime/lib/tenant-options';
 import type { LtExtensionsModuleOptions } from './runtime/types';
 
 // Module meta
 export const name = '@lenne.tech/nuxt-extensions';
-export const version = '4.0.8';
+export const version = '4.0.9';
 export const configKey = 'ltExtensions';
 
 // Default cookie names — re-exported from auth-state so consumers can read
@@ -140,6 +141,10 @@ export default defineNuxtModule<LtExtensionsModuleOptions>({
       nuxt.options.nitro.alias = { ...nuxt.options.nitro.alias, '@nuxt/ui/composables/useToast': uiToastStub };
     }
 
+    // Tenant context: off unless the project sets `tenant`. Resolved here, not in `defaultOptions`:
+    // `defu` would merge a default `roleHierarchy` into the project's own.
+    const tenant = resolveLtTenantOptions(options.tenant);
+
     // Passkeys need the package, no matter what the project asked for.
     const enablePasskey = (resolvedOptions.auth?.enablePasskey ?? true) && passkeyAvailable;
     if ((resolvedOptions.auth?.enablePasskey ?? true) && !passkeyAvailable) {
@@ -229,6 +234,7 @@ export default defineNuxtModule<LtExtensionsModuleOptions>({
         basePath: resolvedOptions.sync?.basePath || '/sync',
         enabled: resolvedOptions.sync?.enabled ?? false,
       },
+      tenant,
       tus: {
         defaultChunkSize: resolvedOptions.tus?.defaultChunkSize || 5 * 1024 * 1024,
         defaultEndpoint: resolvedOptions.tus?.defaultEndpoint || '/tus',
@@ -299,6 +305,13 @@ export default defineNuxtModule<LtExtensionsModuleOptions>({
     // Offline sync (only when enabled; `useLtAuth().signOut()` reads the same flag for its cleanup)
     if (resolvedOptions.sync?.enabled) {
       addImports([{ name: 'useLtOfflineSync', from: resolve('./runtime/composables/use-lt-offline-sync') }]);
+    }
+
+    // Tenant context (only when enabled): the composable, and the tenant header on every `fetch` in
+    // the browser (`$fetch`, `useFetch`, the generated SDK). TUS uploads add it themselves.
+    if (tenant.enabled) {
+      addImports([{ name: 'useLtTenant', from: resolve('./runtime/composables/use-lt-tenant') }]);
+      addPlugin(resolve('./runtime/plugins/tenant-header.client'));
     }
 
     // Register transition components

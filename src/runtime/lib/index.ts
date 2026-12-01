@@ -7,11 +7,14 @@ export {
   attemptLtJwtSwitch,
   buildLtPublicApiUrl,
   clearLtAuthCookies,
+  clearLtTenant,
   createLtAuthFetch,
   getLtApiBase,
   getLtAuthCookieNames,
   getLtAuthMode,
   getLtJwtToken,
+  getLtTenantHeaderFor,
+  getLtTenantId,
   isLtAuthenticated,
   isLtJwtShaped,
   LT_AUTH_STATE_COOKIE_DEFAULT,
@@ -38,3 +41,6 @@ export { buildLtAiUrl, getLtAiBasePath, ltAiRequest, ltAiResponseError, parseLtA
 // Offline sync helpers — for a sign-out flow that does not go through `useLtAuth().signOut()`
 export { buildLtSyncUrl, flushLtSyncBeforeSignOut, getLtSyncBasePath, ltSyncObjectId, ltSyncUuidV7 } from './sync';
 export { deleteLtSyncDatabase } from './sync-store';
+
+// Tenant context — the selected tenant outside a component, and the role check of `useLtTenant()`
+export { hasLtTenantRole } from './tenant-options';

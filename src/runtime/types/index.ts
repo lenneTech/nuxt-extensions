@@ -52,6 +52,9 @@ export type {
   UseLtOfflineSyncReturn,
 } from './sync';
 
+// Tenant Types
+export type { LtReplacedTenant, LtTenant, LtTenantModuleOptions, LtTenantRuntimeConfig, LtTenantSelection, UseLtTenantReturn } from './tenant';
+
 // AI Types
 export type {
   LtAiAction,
