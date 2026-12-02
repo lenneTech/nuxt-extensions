@@ -575,6 +575,11 @@ or `exposeTokenInBody`): the JWT of the session that is valid after the answer.
   way from `/iam/token`, is dropped. Up to 4.0.8 the late answer put the user back into
   `lt-auth-state`: the page showed them signed in again, and a guest guard sent the login page on
   to the app. A sign-in after the sign-out is not affected.
+- **`signUp.email()` signs nobody in when the API requires email verification** (since 4.0.10).
+  nest-server answers such a sign-up with `emailVerificationRequired: true`, the user and no
+  session; the composable returns that answer and stores nothing. Up to 4.0.9 it wrote the user
+  into `lt-auth-state` for a session the API had already revoked and asked `/iam/token`, which
+  answered 401. Read the flag to send the user to the verification notice.
 - **`useLtAuthClient().twoFactor.verifyTotp()`, `verifyBackupCode()`, `enable()`, `disable()`
   and `changePassword()` return no session token.** A JWT in the answer stays, and the client
   stores it in `lt-jwt-token` (since 4.0.5); the auth mode is left as it is. From nest-server

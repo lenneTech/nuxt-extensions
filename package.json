@@ -1,6 +1,6 @@
 {
   "name": "@lenne.tech/nuxt-extensions",
-  "version": "4.0.9",
+  "version": "4.0.10",
   "description": "Reusable Nuxt 4 composables, components, and Better-Auth integration for lenne.tech projects",
   "repository": {
     "type": "git",
@@ -110,7 +110,7 @@
     }
   },
   "devDependencies": {
-    "@better-auth/passkey": "1.7.19",
+    "@better-auth/passkey": "1.7.29",
     "@nuxt/module-builder": "1.0.4",
     "@nuxt/schema": "4.7.0",
     "@nuxt/ui": "4.13.1",
@@ -118,7 +118,7 @@
     "@types/node": "26.6.11",
     "@vitest/coverage-v8": "5.1.2",
     "@vue/server-renderer": "3.5.46",
-    "better-auth": "1.7.19",
+    "better-auth": "1.7.29",
     "cross-spawn": "7.1.2",
     "fake-indexeddb": "6.2.8",
     "happy-dom": "21.0.4",

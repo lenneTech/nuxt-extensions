@@ -703,6 +703,14 @@ export function useLtAuth(): UseLtAuthReturn {
         const token = resultAny?.token || resultAny?.data?.token;
         const userData = resultAny?.user || resultAny?.data?.user;
 
+        // With email verification on, nest-server revokes the new session and answers
+        // `emailVerificationRequired: true` with the user but no session. That is no sign-in: up to
+        // 4.0.9 the user went into `lt-auth-state` for a session that no longer existed, and the
+        // JWT request after it could only answer 401.
+        if (resultAny?.emailVerificationRequired === true || resultAny?.data?.emailVerificationRequired === true) {
+          return result;
+        }
+
         if (isLtJwtShaped(token)) {
           // JWT mode: Token is in the response
           jwtToken.value = token;

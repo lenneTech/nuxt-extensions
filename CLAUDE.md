@@ -396,6 +396,12 @@ unchanged. That token is the session token, the value the API keeps in the httpO
   e-mail back in `lt-auth-state`, the user shown signed in, the login page redirected by a guest
   guard (ng-base-starter reproduced it against ng-base 22.1.5). A new async path that writes the
   auth state or a JWT checks the count the same way. `test/sign-out-race.test.ts` holds this.
+- **`signUp.email()` takes `emailVerificationRequired: true` as no sign-in** (since 4.0.10). With
+  email verification on, nest-server revokes the session it just created and answers with the user
+  but no session. Up to 4.0.9 that user went into `lt-auth-state` and `switchToJwtMode()` asked
+  `/iam/token` for a dead session: a 401 on every sign-up (measured in nuxt-base-starter 4.0.9).
+  The composable now returns the answer untouched and writes nothing; the page reads the flag.
+  `test/sign-up-email-verification.test.ts` holds this.
 - **`useLtAuthClient().twoFactor.verify*` / `enable` / `disable`, `changePassword` and
   `signIn.social` strip a non-JWT `token` from the answer**, and `authenticateWithPasskey()`
   returns no `session`. Keep all of them: application code that never receives the session token

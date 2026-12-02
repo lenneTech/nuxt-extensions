@@ -6,6 +6,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 the scheme in the README section "Versioning": MAJOR is the Nuxt major, MINOR is a change you have
 to act on when you update, PATCH is a fix or addition you can take as it is.
 
+## [4.0.10] - 2026-12-02
+
+Nothing to do when you update. A sign-up that still needs email verification no longer counts as a
+sign-in.
+
+### Fixed
+
+- **`useLtAuth().signUp.email()` signs nobody in when the API requires email verification.** With
+  email verification on, nest-server revokes the session it just created and answers
+  `emailVerificationRequired: true` with the user but no session. The composable took that user as
+  a sign-in: it wrote them into `lt-auth-state` for a session that no longer existed and asked
+  `/iam/token` for a JWT, which answered 401 on every such sign-up. It now returns the answer
+  untouched and writes nothing; read the flag to send the user to the verification notice. ng-base
+  already behaves this way.
+
+### Changed
+
+- Development dependencies: better-auth and @better-auth/passkey 1.7.29, the version nest-server
+  and both starters already test and pin; the peer range `>=1.7.16 <1.8.0` is unchanged. tar 8.0.4
+  for @mapbox/node-pre-gyp in the build tooling (19 tar advisories since 2026-12-01, fixed only in
+  tar 8), the minimatch override raised for three advisories of 2026-12-01, and a lockfile refresh
+  within the existing ranges. The runtime dependency is unchanged.
+
 ## [4.0.9] - 2026-12-01
 
 Nothing to do when you update. An opt-in tenant context for nest-server's multi-tenancy, and a

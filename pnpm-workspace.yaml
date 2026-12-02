@@ -230,9 +230,21 @@ overrides:
   # the newest 14.x, no advisory attached; it requests minimatch `^11.0.5`). minimatch target HELD at 11.0.9:
   # 11.0.10 (2026-11-30T19:39Z) was younger than 24h on this run, and glob 14.0.7's `^11.0.5` takes 11.0.9 under
   # the 24h gate, so no second copy today. Raise it to the newest 11.x on the next run.
+  #
+  # 2026-12-02: minimatch KEY widened `<11.0.1` -> `<11.0.8` for three advisories published 2026-12-01T18:00Z-18:06Z:
+  # GHSA-c859-jr93-m5j4 (moderate, minimatch >=7.4.0 <=11.0.7) and GHSA-hqmv-qgp3-jx75 (moderate, >=11.0.3 <=11.0.7),
+  # both first patched 11.0.8, and GHSA-cf2h-pxjq-68xw (high, >=11.0.0 <=11.0.6, first patched 11.0.7). The old key
+  # let a requested 11.0.1-11.0.7 slip past; audit stayed clean only because the target 11.0.9 already carried the
+  # fixes. Target 11.0.9 -> 11.0.10 (2026-11-30T19:39Z, the newest 11.x, no advisory attached): it has cleared the 24h
+  # gate, so glob 14.0.7's `^11.0.5` takes it, and 11.0.9 would have held readdir-glob on a second copy. Glob keys and
+  # targets unchanged: 14.0.7 is still the newest 14.x (15.0.0 is a new major), no new glob advisory. Fresh resolves:
+  # with the block one minimatch 11.0.10 (glob and readdir-glob), audit clean; without it readdir-glob 3.0.0 (archiver
+  # 8.0.0, still latest) takes minimatch 10.2.6 again and `pnpm audit` reports GHSA-g3hv-75wg-m249 and
+  # GHSA-c859-jr93-m5j4, so the entry stays LOAD-BEARING. readdir-glob 4.0.0's `^11.0.1` now intersects the key: the
+  # entry goes once readdir-glob's request in this tree starts at 11.0.8 or higher.
   '@vercel/nft>glob@<14.0.6': '14.0.7'
   'archiver-utils>glob@<14.0.6': '14.0.7'
-  'readdir-glob>minimatch@<11.0.1': '11.0.9'
+  'readdir-glob>minimatch@<11.0.8': '11.0.10'
   # tar — five advisories in one line (GHSA-23hp-3jrh-7fpw critical: decompression/parse DoS via
   # unlimited input; GHSA-8x88-c5mf-7j5w, GHSA-w8wr-v893-vjvp, GHSA-gvwx-54wh-qm9j,
   # GHSA-r292-9mhp-454m). The highest patch floor across them is 7.5.21.
@@ -256,7 +268,22 @@ overrides:
   # Raised 2026-12-01: target 7.5.23 -> 7.5.24 (2026-11-26T17:40Z, the newest 7.x, no advisory attached), key
   # unchanged — no new tar advisory. @mapbox/node-pre-gyp's `^7.4.0` intersects the key, so 7.5.23 would have held
   # tar below the free resolve.
-  'tar@<7.5.21': '7.5.24'
+  # 2026-12-02: KEY widened `<7.5.21` -> `<7.5.24` for GHSA-ph3c-p786-j4rp (high, published 2026-12-02T01:14Z, tar
+  # >=7.0.0 <7.5.24, first patched 7.5.24), the one advisory of the 2026-12-01/02 wave with a 7.x fix; the old key let
+  # a requested 7.5.21-7.5.23 slip past. Target 7.5.24 unchanged (still the newest 7.x). The entry is INERT here: with
+  # the block no tar 7 is in the tree (the scoped 8.x entry below takes node-pre-gyp's copy, tar 8.0.4); without the
+  # block node-pre-gyp gets tar 7.5.24 and `pnpm audit` reports 19 tar advisories fixed only in 8.x. So for any other
+  # 7.x parent this guard can close only GHSA-ph3c-p786-j4rp, and audit still fails for such a parent, as it should.
+  'tar@<7.5.24': '7.5.24'
+  # 2026-12-02: 19 tar advisories since 2026-12-01T19:27Z (the last two 2026-12-02T18:33Z; e.g. GHSA-7c32-79xj-j3jp,
+  # GHSA-25mm-r35j-6hgm), fixed only in 8.x (one from 8.0.2), no 7.x backport; `pnpm audit` failed on tar 7.5.24.
+  # The only consumer is @mapbox/node-pre-gyp 2.0.3 (via @vercel/nft, requests `^7.4.0`), so the override is scoped to
+  # it and crosses the major. Safe because nft loads only node-pre-gyp's main entry (`pre-binding.find`); tar is
+  # required only by its `install`/`package` commands (lazy `require('./' + command)`), whose tar 7 callback/stream API
+  # tar 8 dropped, and no package in this tree runs `node-pre-gyp install`. Target 8.0.4 (2026-11-30T17:41Z); 8.0.5
+  # was younger than the 24h release-age gate. The same override as nuxt-base-template (nuxt-base-starter-c2). The 7.x
+  # line above stays as a guard for any other parent.
+  '@mapbox/node-pre-gyp>tar@<8.0.2': '8.0.4'
   # shell-quote — two advisories in one line, both via nuxt > @nuxt/devtools > launch-editor
   # (requests ^1.8.4, which intersects the key, so the target is a PIN, not a floor):
   #   - GHSA-395f-4hp3-45gv (high, CWE-407) — quadratic-complexity DoS in parse(), patched 1.9.0
