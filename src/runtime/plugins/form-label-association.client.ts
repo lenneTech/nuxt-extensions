@@ -8,7 +8,7 @@
  * One source, so the two cannot disagree — unless `useId()` itself returns different
  * values on the server and on the client.
  *
- * It does. Measured on a Nuxt 4 app page (SVL, DEV-3093), against `@nuxt/ui` 4.11.x:
+ * It does. Measured on a Nuxt 4 app page of a customer project (DEV-3093), against `@nuxt/ui` 4.11.x:
  *
  * | | label `for` | control `id` |
  * | -- | -- | -- |

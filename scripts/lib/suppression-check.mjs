@@ -503,7 +503,7 @@ export async function assessSuppression(
  * only in CI WITH a token: there the
  * lookup was expected to work, and a check that could not run must not look like one that passed.
  * Without a token it stays a loud warning — unauthenticated, GitHub allows 60 requests per hour
- * per IP, and pipelines on a shared runner (lt-runner-01 carries every generated project's GitLab
+ * per IP, and pipelines on a shared runner (one CI runner carries every generated project's GitLab
  * CI) would turn red on a busy day with nothing wrong in the project.
  */
 export function exitCodeFor(results, { ci, token }) {

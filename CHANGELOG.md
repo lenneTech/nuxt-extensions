@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 the scheme in the README section "Versioning": MAJOR is the Nuxt major, MINOR is a change you have
 to act on when you update, PATCH is a fix or addition you can take as it is.
 
+## [4.0.11] - 2026-12-05
+
+Nothing to do when you update. Maintenance release: no runtime code changed, and the built module
+is the same as in 4.0.10 apart from one comment.
+
+### Changed
+
+- Two source comments no longer name an internal machine or a project; one of them is part of the
+  published type declarations and of the vendored core.
+- Development dependencies: nuxt and @nuxt/schema 4.7.1, @vue/server-renderer 3.5.47, oxlint
+  1.96.0, oxfmt 0.81.0, the versions nuxt-base-template now uses. tar 8.1.2 for @mapbox/node-pre-gyp
+  in the build tooling, the minimatch override widened for an advisory of 2026-12-04, and a lockfile
+  refresh within the existing ranges. The runtime dependency and the peer ranges are unchanged.
+
 ## [4.0.10] - 2026-12-02
 
 Nothing to do when you update. A sign-up that still needs email verification no longer counts as a
