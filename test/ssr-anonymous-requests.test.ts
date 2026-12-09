@@ -76,8 +76,9 @@ describe('SSR: backend calls are anonymous', () => {
     const response = await useLtAuth().fetchWithAuth('http://api.internal:3000/measures', { method: 'GET' });
 
     expect(new Headers(fetchMock.mock.calls[0]?.[1]?.headers).get('Authorization')).toBe(`Bearer ${JWT}`);
-    // The renewal asks /iam/token, which has no session cookie on the server: the 401 stays
+    // No renewal on the server (since 4.0.12; up to 4.0.11 it asked /iam/token, which has no
+    // session cookie there): the 401 goes back to the caller, and nothing else is sent
     expect(response.status).toBe(401);
-    expect(fetchMock.mock.calls.filter(([url]) => String(url).includes('/measures'))).toHaveLength(1);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });

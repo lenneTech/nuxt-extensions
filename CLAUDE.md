@@ -128,6 +128,34 @@ of `useLtFile()` use the browser's address during SSR too.
   public address (part of `check`), and `check:consumer` renders a page on the built Nitro server
   with `NUXT_API_URL` set (part of `release`). Both fail as soon as the internal host is in the HTML.
 
+**SSR requests reach the API with the app server's address, never the visitor's.** The server
+sends them itself: over `NUXT_API_URL` they skip the reverse proxy and carry no `X-Forwarded-For`,
+over the public URL the proxy writes the app server's address. Better Auth's key is then
+`<app server address>|<path>`, or `no-trusted-ip|<path>` over `NUXT_API_URL` when nest-server does
+not pass `request.ip` on (before 12.15.4, or without `trustProxy`; the incident's key). Either way Better Auth counts them in one rate-limit bucket per path for all visitors
+together (by default in production 429 once it has counted 100 requests without a 10-second pause
+between two, so steady traffic fills it at any rate), and nest-server's IP-keyed limiters see the
+app's address for each. Found in Dec 2026 in a project whose global middleware asked
+`/iam/get-session` during SSR whenever `lt-auth-state` claimed a user: a forged cookie was enough
+to fill the bucket, and the 429 skipped the middleware's session gates. README, "SSR requests reach
+the API with the app server's address…", tells projects what to do.
+
+- **The module sends no Better-Auth request on the server, and it must stay that way.**
+  `validateSession()` reads only the cookie there; get-session, `/token` and the 401 probe are
+  client-only. Since 4.0.12 that includes the JWT retry of `fetchWithAuth()`: up to 4.0.11 a 401
+  during SSR, with `lt-auth-state` claiming a user (forgeable), asked `/token` from the app server,
+  a request without a cookie that never succeeded. Two guards hold it, as ng-base does
+  (`recoverFrom401()`, `mintJwt()`): `createLtAuthFetchFor` passes a server-side 401 through, and
+  `requestLtJwt()` answers `null` on the server; `test/ssr-no-token-request.test.ts` turns red
+  without them. The one SSR request to the auth base is `fetchFeatures()` (`/features`), which
+  nest-server serves from its own controller, outside Better Auth's limiter (as it does `/session`);
+  its own `betterAuth.rateLimit` skips both by default from 12.15.4 / 11.46.14 on.
+- **No helper forwards a client IP from SSR, on purpose** (Kai, Dec 2026). The API must trust that
+  hop, and the header must hold exactly one address, taken from the right of the incoming
+  `X-Forwarded-For` with a hop count that differs per deployment, replacing whatever the visitor
+  sent. One wrong count lets a visitor choose the IP the sign-in protection counts. Never wrap the
+  server's `fetch` for it either: module scope on the server is shared by every request.
+
 ## Authentication (Better Auth)
 
 - SSR-safe session management via `useLtAuth()`
@@ -150,7 +178,8 @@ of `useLtFile()` use the browser's address during SSR too.
 `createLtAuthFetchFor` in `lib/auth-state.ts`. They used to be two copies, and only one of them
 renewed an expired JWT. Do not write a third one; a caller with its own state passes it in.
 
-- **A 401 while signed in fetches a JWT once and retries once.** Cookie mode: the switch to JWT.
+- **A 401 while signed in fetches a JWT once and retries once, in the browser only** (on the server
+  the 401 goes back to the caller, see "SSR requests reach the API…" above). Cookie mode: the switch to JWT.
   JWT mode: the bearer had expired (15 minutes against a 7-day session). One `GET <basePath>/token`
   per burst, shared by every caller (`requestLtJwtAfter401`); each caller stores the token where it
   keeps its own (`adoptJwt`: the cookies, or the composable's `useCookie` refs).

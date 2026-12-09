@@ -6,6 +6,37 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 the scheme in the README section "Versioning": MAJOR is the Nuxt major, MINOR is a change you have
 to act on when you update, PATCH is a fix or addition you can take as it is.
 
+## [4.0.12] - 2026-12-09
+
+Nothing to do when you update. Server-side rendering no longer sends a `/token` request after a
+401, and the README explains why server-side requests share one rate-limit bucket.
+
+### Fixed
+
+- **`useLtAuth().fetchWithAuth()` no longer asks `/token` during SSR.** On the server it retried a
+  401 with a fresh JWT whenever the request's `lt-auth-state` cookie claimed a user, and anybody can
+  forge that cookie. The `/token` request carried no cookie, so it never succeeded; it only counted
+  in Better Auth's rate-limit bucket, which every server-side request shares. A 401 during SSR now
+  goes back to the caller as it is, and `requestLtJwt()` sends nothing on the server, as ng-base
+  does. Nothing changes in the browser.
+
+### Added
+
+- README, "SSR requests reach the API with the app server's address…": every SSR request reaches
+  the API with the app server's address, whether over `NUXT_API_URL` or the public URL, so Better
+  Auth counts them in one bucket per path for all visitors (429 after 100 requests without a
+  10-second pause between two). It says what to avoid in SSR code: a Better-Auth route every
+  visitor can trigger (ask nest-server's `GET <basePath>/session` instead), forwarding a client IP
+  yourself, and a Nitro proxy for the auth routes outside development. nest-server's own
+  `betterAuth.rateLimit` skips `/features` by default from 12.15.4 and 11.46.14 on.
+
+### Changed
+
+- Development dependencies: fake-indexeddb 6.2.9; the overrides in the build and test tooling
+  raised (tar 8.1.5, minimatch 11.0.11, glob 14.0.8, brace-expansion 5.1.4, @tiptap 3.35.2), and a
+  lockfile refresh within the existing ranges. better-auth stays 1.7.29, the version nest-server
+  uses. The runtime dependency and the peer ranges are unchanged.
+
 ## [4.0.11] - 2026-12-05
 
 Nothing to do when you update. Maintenance release: no runtime code changed, and the built module

@@ -852,9 +852,17 @@ export function resetLtJwtServedState(): void {
  * {@link createLtAuthFetch} and `useLtAuth().switchToJwtMode()` all go through it. Not part of the
  * public API (absent from the barrels and auto-imports).
  *
+ * Browser only: on the server it answers `null` without a request (since 4.0.12, as ng-base's
+ * `mintJwt()`). There the request would carry no cookie, so it could never succeed, and it would
+ * count in Better Auth's rate-limit bucket that every SSR request shares (see
+ * {@link createLtAuthFetchFor}, 4.).
+ *
  * @param basePath - The auth API base path; `auth.basePath` from the runtime config when omitted
  */
 export async function requestLtJwt(basePath?: string): Promise<null | string> {
+  if (import.meta.server) {
+    return null;
+  }
   const epoch = ltSignOutEpoch;
   if (import.meta.client && ltJwtServed && (await ltJwtServed) === false) {
     return null;
@@ -1193,8 +1201,11 @@ export function isLtSignedOutAtValidation(): boolean {
  * In-flight JWT fetch after a 401 (client only), shared by every authenticated fetch, so a burst of
  * parallel 401s costs one `/token` request: the switch from cookie to JWT and the renewal of an
  * expired JWT alike. Resolves to the token itself, which each caller then stores where it keeps its
- * own (see {@link LtAuthFetchState.adoptJwt}). On the server the module scope is shared across
- * requests, so a shared promise would hand one request another request's token: each fetches its own.
+ * own (see {@link LtAuthFetchState.adoptJwt}). On the server nothing is fetched (since 4.0.12):
+ * {@link createLtAuthFetchFor} hands a server-side 401 back before it gets here, and
+ * {@link requestLtJwt} answers `null` there. The server branch below stays so that, should those
+ * guards ever be lost, the module scope every SSR request shares never hands one request another's
+ * token through a shared promise.
  */
 let ltJwtAfter401: null | Promise<null | string> = null;
 
@@ -1226,6 +1237,13 @@ function requestLtJwtAfter401(basePath?: string): Promise<null | string> {
  *    cookie-bound path (the cookie failed there), with `'always'` on Better-Auth's own routes, where
  *    the cookie rides along anyway and a 401 is the flow's verdict. A wrong password or 2FA code
  *    sent a second time would count twice against the rate limit.
+ * 4. On the server a 401 reaches the caller unchanged, without the retry (since 4.0.12, as ng-base's
+ *    `recoverFrom401()`). `isAuthenticated` reads `lt-auth-state` during SSR too, and that cookie can
+ *    be forged; up to 4.0.11 `useLtAuth().fetchWithAuth()` then asked `<auth>/token` from the app
+ *    server. Nothing forwards the visitor's cookies to that request, so it never succeeded: it only
+ *    counted in Better Auth's rate-limit bucket per path, which every SSR request shares (README,
+ *    "SSR requests reach the API with the app server's address…"). {@link requestLtJwt} refuses on
+ *    the server as well, so the retry stays off when one of the two guards is lost.
  */
 export function createLtAuthFetchFor(options: LtAuthFetchOptions) {
   const { basePath, cookiesInJwtMode = 'always', state } = options;
@@ -1247,6 +1265,10 @@ export function createLtAuthFetchFor(options: LtAuthFetchOptions) {
     const response = await fetch(input, { ...init, credentials: credentialsFor(url, jwtMode), headers });
 
     if (response.status !== 401 || !state.isAuthenticated()) {
+      return response;
+    }
+    // No JWT retry during SSR: the `/token` request carries no cookie there (see 4. above)
+    if (import.meta.server) {
       return response;
     }
     if (jwtMode && !bearerMayHaveFailed(url)) {

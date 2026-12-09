@@ -209,12 +209,17 @@ describe('the JWT is fetched as before', () => {
     expect(tokenRequests()).toHaveLength(1);
     expect(lt.jwtToken.value).toBe(JWT);
   });
+});
 
-  it('on the server, where the module scope is shared across requests and holds no answer', async () => {
+describe('on the server (since 4.0.12)', () => {
+  // Up to 4.0.11 the server still asked `/token` here, ignoring the note (the module scope is
+  // shared across requests, so it holds no answer for this one). Since 4.0.12 the server asks
+  // nothing at all: that request carried no cookie and never succeeded (ssr-no-token-request.test.ts).
+  it('asks nothing, whatever the shared module scope noted', async () => {
     setTestRenderScope('server');
-    noteLtJwtServedBy(Promise.resolve({ jwt: false }));
+    noteLtJwtServedBy(Promise.resolve({ jwt: true }));
 
-    expect(await requestLtJwt()).toBe(JWT);
-    expect(tokenRequests()).toHaveLength(1);
+    expect(await requestLtJwt()).toBeNull();
+    expect(tokenRequests()).toHaveLength(0);
   });
 });
