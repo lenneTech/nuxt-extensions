@@ -21,6 +21,7 @@ import { clearAllCookies, readAuthStateUser } from './stubs/cookies';
 import { resetStubReactiveStores, resetStubRuntimeConfig, setStubCookieRefsPerCall, setStubRuntimeConfig, useCookie } from './stubs/imports';
 import { resetTestRenderScope, setTestRenderScope } from './stubs/render-scope';
 import { malformedUser, testUser } from './stubs/users';
+import { serveLtJwt } from './stubs/jwt-api';
 
 /** A browser keeps a cookie only while its name and value together stay within 4096 bytes. */
 const BROWSER_COOKIE_LIMIT = 4096;
@@ -111,6 +112,8 @@ function decode(encoded: string | undefined): { authMode?: string; user?: Record
 const authStateRef = () => useCookie<{ authMode?: string; user?: Record<string, unknown> | null }>('lt-auth-state');
 
 beforeEach(() => {
+  // The API hands out JWTs (`jwt: true` in /features); without it no JWT is requested (since 4.1.0)
+  serveLtJwt();
   resetStubRuntimeConfig();
   resetStubReactiveStores();
   resetTestRenderScope();

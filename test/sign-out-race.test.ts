@@ -20,6 +20,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearLtAuthCookies, isLtSignedOutAtValidation, ltAuthFetch, setLtSignedOutAtValidation } from '../src/runtime/lib/auth-state';
 import { clearAllCookies, readCookieValue } from './stubs/cookies';
 import { resetStubReactiveStores, resetStubRuntimeConfig, setStubRuntimeConfig, useCookie } from './stubs/imports';
+import { serveLtJwt } from './stubs/jwt-api';
 
 const API = 'https://api.example.com';
 const JWT = 'eyJhbGciOiJFZERTQSJ9.eyJzdWIiOiJ1c2VyLTEifQ.c2lnbmF0dXJl';
@@ -65,6 +66,8 @@ async function release(path: string): Promise<void> {
 }
 
 beforeEach(() => {
+  // The API hands out JWTs (`jwt: true` in /features); without it no JWT is requested (since 4.1.0)
+  serveLtJwt();
   resetStubRuntimeConfig();
   resetStubReactiveStores();
   clearAllCookies();

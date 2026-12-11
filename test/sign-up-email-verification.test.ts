@@ -17,6 +17,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { clearAllCookies, readCookieValue } from './stubs/cookies';
 import { resetStubReactiveStores, resetStubRuntimeConfig, setStubRuntimeConfig } from './stubs/imports';
+import { serveLtJwt } from './stubs/jwt-api';
 
 const USER = { email: 'someone@test.com', emailVerified: false, id: 'user-1', name: 'Someone' };
 
@@ -48,6 +49,8 @@ async function auth() {
 }
 
 beforeEach(() => {
+  // The API hands out JWTs (`jwt: true` in /features); without it no JWT is requested (since 4.1.0)
+  serveLtJwt();
   resetStubRuntimeConfig();
   resetStubReactiveStores();
   clearAllCookies();

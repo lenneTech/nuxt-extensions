@@ -19,9 +19,10 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { isLtSignedOutAtValidation, setLtSignedOutAtValidation } from '../src/runtime/lib/auth-state';
+import { isLtSignedOutAtValidation, noteLtJwtServedBy, resetLtJwtServedState, setLtSignedOutAtValidation } from '../src/runtime/lib/auth-state';
 import { clearAllCookies } from './stubs/cookies';
 import { resetStubReactiveStores, resetStubRuntimeConfig, setStubRuntimeConfig, useCookie } from './stubs/imports';
+import { serveLtJwt } from './stubs/jwt-api';
 
 const JWT = 'eyJhbGciOiJFZERTQSJ9.eyJzdWIiOiJ1c2VyLTEifQ.c2lnbmF0dXJl';
 const FRESH_JWT = 'eyJhbGciOiJFZERTQSJ9.eyJzdWIiOiJ1c2VyLTEiLCJuIjoyfQ.c2lnbmF0dXJlMg';
@@ -51,6 +52,8 @@ const probeRequests = () => fetchSpy.mock.calls.filter(([url]) => new URL(String
 const storedMode = () => useCookie<{ authMode?: string }>('lt-auth-state').value?.authMode;
 
 beforeEach(() => {
+  // The API hands out JWTs (`jwt: true` in /features); without it no JWT is requested (since 4.1.0)
+  serveLtJwt();
   resetStubRuntimeConfig();
   resetStubReactiveStores();
   clearAllCookies();
@@ -300,5 +303,23 @@ describe('useLtAuth().validateSession() — the next 401 still leads to the logi
     setLtSignedOutAtValidation(true);
     lt.clearUser();
     expect(isLtSignedOutAtValidation()).toBe(false);
+  });
+});
+
+describe('useLtAuth().validateSession() — an API that switched JWTs off (since 4.1.0)', () => {
+  it('does not put back the JWT mode that jwt: false ended, from an instance whose refs still hold the JWT', async () => {
+    useCookie('lt-jwt-token').value = JWT;
+    useCookie('lt-auth-state').value = { authMode: 'jwt', user: USER };
+    const lt = await auth();
+    // Another instance's features answer said jwt: false; this instance's refs have not caught up yet
+    resetLtJwtServedState();
+    noteLtJwtServedBy(Promise.resolve({ jwt: false }));
+    await settle();
+
+    expect(await lt.validateSession()).toBe(true);
+    await settle();
+
+    expect(storedMode()).toBe('cookie');
+    expect(tokenRequests()).toHaveLength(0);
   });
 });

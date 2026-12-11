@@ -19,6 +19,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearAllCookies } from './stubs/cookies';
 import { resetStubReactiveStores, resetStubRequestHeaders, resetStubRuntimeConfig, setStubCookieRefsPerCall, setStubRequestHeaders, setStubRuntimeConfig } from './stubs/imports';
 import { resetTestRenderScope, setTestRenderScope } from './stubs/render-scope';
+import { serveLtJwt } from './stubs/jwt-api';
 
 vi.mock('../src/runtime/composables/use-lt-auth-client', () => ({
   useLtAuthClient: () => ({
@@ -44,6 +45,8 @@ function fetchedUrls(): string[] {
 }
 
 beforeEach(() => {
+  // The API hands out JWTs (`jwt: true` in /features); without it no JWT is requested (since 4.1.0)
+  serveLtJwt();
   resetStubRuntimeConfig();
   resetStubReactiveStores();
   resetStubRequestHeaders();

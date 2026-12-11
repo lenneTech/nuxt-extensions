@@ -1,19 +1,30 @@
 /**
- * An API that hands out no JWT is never asked for one.
+ * A JWT only from an API that hands one out (`jwt: true`, since 4.1.0).
  *
- * nest-server with `betterAuth.jwt: false` reports `jwt: false` in `GET /iam/features`, and its
- * `/iam/token` answers 404. `useLtAuth()` used to ask for a JWT anyway after every sign-in and
- * session check, and `ltAuthFetch` after every 401: one or two 404s with a console error on every
- * page load of a cookie-only project. `requestLtJwt()`, the one place a JWT is fetched, now returns
- * `null` without a request once the features said `jwt: false`, and waits for features still on
- * their way, because at app start `validateSession()` asks for the JWT while they are.
+ * The lt stack signs in through the httpOnly session cookie; a JWT is the API's opt-in
+ * (`betterAuth.jwt` in nest-server, reported as `jwt` in `GET /iam/features`). `requestLtJwt()`, the
+ * one place a JWT is fetched, asks `/iam/token` only after the features said `jwt: true`, and waits
+ * for features still on their way, because at app start `validateSession()` asks for the JWT while
+ * they are. A missing flag, a failed features request or no features at all mean no JWT; with no
+ * features request in the tab it asks `/iam/features` itself, once, and again after a failed one.
+ *
+ * Up to 4.0.3 a cookie-only API got a `/token` request after every sign-in, session check and 401;
+ * up to 4.0.12 everything but `jwt: false` still asked, and a broken `/token` went unnoticed. An API
+ * that reports `jwt: false` also ends a JWT mode stored before it switched JWTs off.
  */
 
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
-import { ltAuthFetch, noteLtJwtServedBy, requestLtJwt, resetLtJwtServedState } from '../src/runtime/lib/auth-state';
-import { clearAllCookies } from './stubs/cookies';
-import { resetStubReactiveStores, resetStubRuntimeConfig, setStubRuntimeConfig } from './stubs/imports';
+import {
+  ltAuthFetch,
+  noteLtJwtServedBy,
+  requestLtJwt,
+  resetLtJwtServedState,
+  resetLtWarnOnceState,
+  setLtJwtToken,
+} from '../src/runtime/lib/auth-state';
+import { clearAllCookies, readCookieValue } from './stubs/cookies';
+import { resetStubReactiveStores, resetStubRuntimeConfig, setStubRuntimeConfig, useCookie } from './stubs/imports';
 import { resetTestRenderScope, setTestRenderScope } from './stubs/render-scope';
 
 const API = 'https://api.example.com';
@@ -72,6 +83,7 @@ beforeEach(() => {
   (globalThis as Record<string, unknown>).$fetch = featuresSpy;
   // Module scope survives the tests of this file: start from "nobody said anything about JWT".
   resetLtJwtServedState();
+  resetLtWarnOnceState();
   signInEmail.mockReset();
   social.mockReset();
 });
@@ -187,9 +199,8 @@ describe('an API that reports jwt: false in /iam/features', () => {
   });
 });
 
-const fetchedAsBefore: Array<[string, () => Promise<unknown>]> = [
-  ['jwt: true', async () => ({ jwt: true })],
-  ['no jwt flag (an API before it)', async () => ({ passkey: true })],
+const noJwt: Array<[string, () => Promise<unknown>]> = [
+  ['no jwt flag (an API before nest-server 11.13.0)', async () => ({ passkey: true })],
   [
     'a failed request',
     async () => {
@@ -198,9 +209,9 @@ const fetchedAsBefore: Array<[string, () => Promise<unknown>]> = [
   ],
 ];
 
-describe('the JWT is fetched as before', () => {
-  it.each(fetchedAsBefore)('when /iam/features answers with %s', async (_label, answer) => {
-    features(answer);
+describe('the JWT is fetched only when the API reports jwt: true (since 4.1.0)', () => {
+  it('fetches it when /iam/features answers jwt: true', async () => {
+    features(async () => ({ jwt: true }));
     const lt = await auth();
     lt.setUser(USER, 'cookie');
     await lt.fetchFeatures();
@@ -208,6 +219,171 @@ describe('the JWT is fetched as before', () => {
     expect(await lt.switchToJwtMode()).toBe(true);
     expect(tokenRequests()).toHaveLength(1);
     expect(lt.jwtToken.value).toBe(JWT);
+  });
+
+  it.each(noJwt)('asks nothing when /iam/features answers with %s', async (_label, answer) => {
+    features(answer);
+    const lt = await auth();
+    lt.setUser(USER, 'cookie');
+    await lt.fetchFeatures();
+
+    expect(await lt.switchToJwtMode()).toBe(false);
+    expect(tokenRequests()).toHaveLength(0);
+    expect(lt.authMode.value).toBe('cookie');
+  });
+
+  it('asks /iam/features itself, once, when no features request ran in the tab (ltAuthFetch without useLtAuth)', async () => {
+    fetchSpy.mockImplementation(async (input: RequestInfo | URL) => {
+      const path = new URL(String(input)).pathname;
+      if (path === '/iam/features') return json(200, { jwt: true });
+      return path === '/iam/token' ? json(200, { token: JWT }) : json(401, {});
+    });
+
+    expect(await requestLtJwt()).toBe(JWT);
+    expect(await requestLtJwt()).toBe(JWT);
+    expect(requestsTo('/iam/features')).toHaveLength(1);
+    expect(tokenRequests()).toHaveLength(2);
+  });
+
+  it('asks no /token when its own /iam/features request fails', async () => {
+    // Every route but /iam/token answers 401 here, /iam/features included
+    expect(await requestLtJwt()).toBeNull();
+    expect(requestsTo('/iam/features')).toHaveLength(1);
+    expect(tokenRequests()).toHaveLength(0);
+  });
+
+  it('asks /iam/features again after its own request failed, and fetches the JWT once it says jwt: true', async () => {
+    let featuresUp = false;
+    fetchSpy.mockImplementation(async (input: RequestInfo | URL) => {
+      const path = new URL(String(input)).pathname;
+      if (path === '/iam/features') return featuresUp ? json(200, { jwt: true }) : json(502, {});
+      return path === '/iam/token' ? json(200, { token: JWT }) : json(401, {});
+    });
+
+    expect(await requestLtJwt()).toBeNull();
+    featuresUp = true;
+
+    expect(await requestLtJwt()).toBe(JWT);
+    expect(requestsTo('/iam/features')).toHaveLength(2);
+    expect(tokenRequests()).toHaveLength(1);
+  });
+
+  it('asks again after a failed fetchFeatures(), so a stored JWT is still renewed after a 401', async () => {
+    features(async () => {
+      throw new Error('502 during a deploy');
+    });
+    const lt = await auth();
+    lt.jwtToken.value = JWT;
+    lt.setUser(USER, 'jwt');
+    await lt.fetchFeatures();
+    fetchSpy.mockImplementation(async (input: RequestInfo | URL) => {
+      const path = new URL(String(input)).pathname;
+      if (path === '/iam/features') return json(200, { jwt: true });
+      return path === '/iam/token' ? json(200, { token: JWT }) : json(401, {});
+    });
+
+    expect(await requestLtJwt()).toBe(JWT);
+    expect(requestsTo('/iam/features')).toHaveLength(1);
+  });
+
+  it('keeps what an earlier answer said when a later features request fails', async () => {
+    noteLtJwtServedBy(Promise.resolve({ jwt: true }));
+    noteLtJwtServedBy(Promise.reject(new Error('offline')));
+
+    expect(await requestLtJwt()).toBe(JWT);
+    expect(requestsTo('/iam/features')).toHaveLength(0);
+    expect(tokenRequests()).toHaveLength(1);
+  });
+});
+
+describe('a JWT stored before the API switched JWTs off (jwt: false)', () => {
+  it('is deleted, and the signed-in user goes on on the session cookie', async () => {
+    features(async () => ({ jwt: true }));
+    const lt = await auth();
+    lt.jwtToken.value = JWT;
+    lt.setUser(USER, 'jwt');
+    // The browser's copy, as Nuxt's useCookie writes it (the stub keeps the ref only)
+    setLtJwtToken(JWT);
+    expect(lt.authMode.value).toBe('jwt');
+    expect(readCookieValue('lt-jwt-token')).toContain(JWT);
+
+    features(async () => ({ jwt: false }));
+    await lt.fetchFeatures();
+
+    expect(lt.jwtToken.value).toBeNull();
+    expect(lt.authMode.value).toBe('cookie');
+    expect(lt.user.value?.id).toBe('user-1');
+    // An expired cookie: absent in a browser, an empty `lt-jwt-token=` in happy-dom (stubs/cookies.ts)
+    expect(readCookieValue('lt-jwt-token') ?? '').toBe('');
+  });
+
+  it('is deleted on features an SSR render fetched, too', async () => {
+    features(async () => ({ jwt: false }));
+    setTestRenderScope('server');
+    await (await auth()).fetchFeatures();
+    resetTestRenderScope();
+    // The browser still holds the JWT mode of an earlier visit
+    useCookie('lt-jwt-token').value = JWT;
+    useCookie('lt-auth-state').value = { authMode: 'jwt', user: USER };
+
+    const lt = await auth();
+
+    expect(lt.jwtToken.value).toBeNull();
+    expect(lt.authMode.value).toBe('cookie');
+    expect(lt.user.value?.id).toBe('user-1');
+  });
+
+  it('is kept while the flag is unknown (a failed features request deletes nothing)', async () => {
+    const lt = await auth();
+    lt.jwtToken.value = JWT;
+    lt.setUser(USER, 'jwt');
+    features(async () => {
+      throw new Error('offline');
+    });
+    await lt.fetchFeatures();
+
+    expect(lt.jwtToken.value).toBe(JWT);
+    expect(lt.authMode.value).toBe('jwt');
+  });
+});
+
+describe('a broken /token on an API that reports jwt: true', () => {
+  const answers: Array<[string, () => Response]> = [
+    ['answers 500', () => json(500, {})],
+    ['answers 404', () => json(404, {})],
+    ['answers 200 without a JWT', () => json(200, { token: null })],
+  ];
+
+  it.each(answers)('warns once when it %s', async (_label, answer) => {
+    noteLtJwtServedBy(Promise.resolve({ jwt: true }));
+    fetchSpy.mockImplementation(async () => answer());
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    expect(await requestLtJwt()).toBeNull();
+    expect(await requestLtJwt()).toBeNull();
+
+    const tokenWarnings = warn.mock.calls.filter(([message]) => String(message).includes('GET /token'));
+    expect(tokenWarnings).toHaveLength(1);
+  });
+
+  it('warns when /token cannot be reached at all', async () => {
+    noteLtJwtServedBy(Promise.resolve({ jwt: true }));
+    fetchSpy.mockImplementation(async () => {
+      throw new TypeError('Failed to fetch');
+    });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    expect(await requestLtJwt()).toBeNull();
+    expect(warn.mock.calls.filter(([message]) => String(message).includes('GET /token'))).toHaveLength(1);
+  });
+
+  it.each([401, 403])('stays silent on %i: the session is simply gone', async (status) => {
+    noteLtJwtServedBy(Promise.resolve({ jwt: true }));
+    fetchSpy.mockImplementation(async () => json(status, {}));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    expect(await requestLtJwt()).toBeNull();
+    expect(warn.mock.calls.filter(([message]) => String(message).includes('GET /token'))).toHaveLength(0);
   });
 });
 

@@ -3,11 +3,11 @@
  *
  * This composable manages auth state using:
  * 1. Primary: Session cookies (more secure, HttpOnly)
- * 2. Fallback: JWT tokens (when cookies are not available/working)
+ * 2. JWT tokens, only with an API that reports `jwt: true` in `/features` (since 4.1.0)
  *
- * The auth mode is automatically detected:
- * - If session cookie works -> use cookies
- * - If cookies fail (401) -> switch to JWT mode
+ * The auth mode:
+ * - Session cookie by default
+ * - JWT mode after a sign-in or a 401, only where the API reports `jwt: true`
  */
 
 import type { LtAuthMode, LtAuthState, LtPasskeyAuthResult, LtPasskeyRegisterResult, LtSocialSignInParams, LtUser, LtUserInput, UseLtAuthReturn } from '../../types';
@@ -23,11 +23,13 @@ import {
   getLtSignOutEpoch,
   getLtTenantConfig,
   isLtJwtShaped,
+  isLtJwtUnserved,
   keepLtTenantIdOnly,
   noteLtJwtServedBy,
   noteLtJwtServedByPayload,
   requestLtJwt,
   resolveLtAuthState,
+  setLtJwtToken,
   setLtSignedOutAtValidation,
   toLtStoredAuthState,
   warnLtAdminPluginUnserved,
@@ -344,6 +346,33 @@ export function useLtAuth(): UseLtAuthReturn {
   }
 
   /**
+   * Leave JWT mode for good when the API reports `jwt: false` (client only, since 4.1.0).
+   *
+   * nest-server signs in through the httpOnly session cookie by default, and an API that switched
+   * JWTs off hands out none. A JWT stored before that, and the JWT mode it came with, would stay in
+   * the browser: the readable `lt-jwt-token` cookie kept a token the API accepts up to 15 minutes
+   * after a sign-out. It is deleted, and the signed-in user goes on on the session cookie, so
+   * existing users move over on their next visit. Only an explicit `false` does this; an unknown
+   * flag asks for no JWT but deletes nothing (ng-base does the same).
+   */
+  function leaveJwtModeWhenUnserved(served: Record<string, unknown>): void {
+    if (!import.meta.client || served.jwt !== false) {
+      return;
+    }
+    const current = resolvedAuthState.value;
+    if (!jwtToken.value && current?.authMode !== 'jwt') {
+      return;
+    }
+    jwtToken.value = null;
+    setLtJwtToken(null);
+    if (current?.user) {
+      setUser(current.user, 'cookie');
+    } else if (current) {
+      authState.value = toLtStoredAuthState({ ...current, authMode: 'cookie' });
+    }
+  }
+
+  /**
    * Switch to JWT mode and fetch a token
    */
   async function switchToJwtMode(): Promise<boolean> {
@@ -566,7 +595,8 @@ export function useLtAuth(): UseLtAuthReturn {
         // while a JWT is stored (as ng-base does). Up to 4.0.5 this set 'cookie' and fetched a new
         // JWT, and until `/iam/token` answered, every request after a page load went out without
         // the stored JWT. Another user, or JWT mode without a JWT, starts on the cookie session.
-        const keepsJwt = isJwtMode.value && !!jwtToken.value && user.value?.id === sessionUser.id;
+        // An API that reports `jwt: false` ends JWT mode (leaveJwtModeWhenUnserved); never put it back.
+        const keepsJwt = isJwtMode.value && !!jwtToken.value && user.value?.id === sessionUser.id && !isLtJwtUnserved();
         setUser(sessionUser, keepsJwt ? 'jwt' : 'cookie');
         // Fetch the JWT in cookie mode, and renew it in JWT mode, where the stored one goes out
         // until the new one arrives. The renewal must stay: with `cookies: false` there is no
@@ -619,13 +649,14 @@ export function useLtAuth(): UseLtAuthReturn {
     try {
       const apiBase = getLtApiBase();
       const request = $fetch<Record<string, boolean | number | string[]>>(`${apiBase}/features`);
-      // `jwt: false` (a cookie-only API): no JWT is requested from it any more (noteLtJwtServedBy)
+      // Only `jwt: true` opens JWT mode (noteLtJwtServedBy); `jwt: false` also ends it below
       noteLtJwtServedBy(request);
       const result = await request;
       if (result) {
         features.value = result;
         featuresFetched.value = true;
         warnLtAdminPluginUnserved(result);
+        leaveJwtModeWhenUnserved(result);
       }
       return features.value;
     } catch {
@@ -1086,6 +1117,7 @@ export function useLtAuth(): UseLtAuthReturn {
       void fetchFeatures();
     } else {
       noteLtJwtServedByPayload(features.value);
+      leaveJwtModeWhenUnserved(features.value);
     }
   }
 

@@ -19,6 +19,7 @@ import { createLtSyncEngine, resetLtSyncEngines } from '../src/runtime/lib/sync'
 import { deleteLtSyncDatabase } from '../src/runtime/lib/sync-store';
 import { clearAllCookies } from './stubs/cookies';
 import { resetStubReactiveStores, resetStubRuntimeConfig, setStubRuntimeConfig } from './stubs/imports';
+import { serveLtJwt } from './stubs/jwt-api';
 import { FakeSyncServer } from './fixtures/sync-server';
 
 vi.mock('../src/runtime/composables/use-lt-auth-client', () => ({
@@ -73,6 +74,8 @@ function callsTo(predicate: (url: string) => boolean): RequestInit[] {
 const tokenCalls = () => callsTo((url) => url.endsWith('/token'));
 
 beforeEach(() => {
+  // The API hands out JWTs (`jwt: true` in /features); without it no JWT is requested (since 4.1.0)
+  serveLtJwt();
   resetStubRuntimeConfig();
   resetStubReactiveStores();
   clearAllCookies();

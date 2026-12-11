@@ -7,7 +7,7 @@
  *
  * Auth Mode Strategy:
  * 1. Primary: Session cookies (more secure, HttpOnly)
- * 2. Fallback: JWT tokens (when cookies are not available/working)
+ * 2. JWT tokens, only with an API that reports `jwt: true` in `/features` (since 4.1.0)
  *
  * The state is persisted in cookies for SSR compatibility.
  */
@@ -792,14 +792,18 @@ export function getLtApiBase(basePath?: string): string {
  */
 let ltJwtServed: Promise<boolean | undefined> | undefined;
 
+/** The last flag {@link ltJwtServed} resolved to, for the callers that cannot wait (see {@link isLtJwtUnserved}). */
+let ltJwtServedValue: boolean | undefined;
+
 /**
  * Learn from a `GET <auth>/features` request whether the API hands out JWTs at all (its `jwt` flag).
  *
- * nest-server with `betterAuth.jwt: false` reports `jwt: false`, and its `/token` answers 404. Once
- * the API said so, {@link requestLtJwt} asks no more, so a cookie-only API sees no `/token` request
- * after a sign-in, a session check or a 401. An answer without the flag (an older API) or a failed
- * request changes nothing: the JWT is fetched as before, and a failed request keeps what an
- * earlier answer said.
+ * Since 4.1.0 only `jwt: true` opens JWT mode (Kai, Dec 2026: the stack signs in through the
+ * httpOnly session cookie, a JWT is the API's explicit opt-in, `betterAuth.jwt` in nest-server).
+ * {@link requestLtJwt} asks `/token` only after an answer said `true`. An answer without the flag
+ * (an API before nest-server 11.13.0) or a failed request means no JWT. A failed request keeps what
+ * an earlier answer said; without one, the next JWT request asks again. Up to 4.0.12 everything but `jwt: false` fetched the JWT, and a
+ * broken `/token` went unnoticed: the client stayed on the cookie and behaved unlike production.
  *
  * INTERNAL — called by `useLtAuth().fetchFeatures()` with its request. Not part of the public API.
  */
@@ -808,13 +812,28 @@ export function noteLtJwtServedBy(featuresRequest: Promise<unknown>): void {
     return;
   }
   const before = ltJwtServed;
-  ltJwtServed = featuresRequest.then(
+  const noted: Promise<boolean | undefined> = featuresRequest.then(
     (features) => {
       const jwt = (features as null | Record<string, unknown> | undefined)?.jwt;
       return typeof jwt === 'boolean' ? jwt : undefined;
     },
-    () => before,
+    () => {
+      // A failure decides nothing and is not remembered: without an earlier answer the next JWT
+      // request asks again (as ng-base's ensureFeatures()). Remembered, one 502 during a deploy
+      // ended JWT renewal for the tab, and a stored JWT then expired into 401s until a reload.
+      if (ltJwtServed === noted) {
+        ltJwtServed = before;
+      }
+      return before;
+    },
   );
+  ltJwtServed = noted;
+  void noted.then((served) => {
+    // Only the latest request decides, also when an earlier one answers after it
+    if (ltJwtServed === noted) {
+      ltJwtServedValue = served;
+    }
+  });
 }
 
 /**
@@ -822,9 +841,9 @@ export function noteLtJwtServedBy(featuresRequest: Promise<unknown>): void {
  *
  * A page that awaits `fetchFeatures()` on the server (nuxt-base-starter's register page, against a
  * hydration mismatch) sends them in the payload, and the client then fetches none of its own: without
- * this, a cookie-only API got `/token` requests in that tab after all. Taken only while nothing in
- * this tab was noted yet, so a second `useLtAuth()` call never replaces a features request still in
- * flight, and a later live answer wins.
+ * this, the tab would have to ask `/features` again before its first JWT request. Taken only while
+ * nothing in this tab was noted yet, so a second `useLtAuth()` call never replaces a features request
+ * still in flight, and a later live answer wins.
  *
  * INTERNAL — called by `useLtAuth()` on the client. Not part of the public API.
  */
@@ -835,6 +854,35 @@ export function noteLtJwtServedByPayload(features: Record<string, unknown>): voi
 }
 
 /**
+ * Whether the API said `jwt: false` in the last features answer this tab has (synchronous; `false`
+ * while nothing was answered yet). `validateSession()` uses it so a page load does not put back the
+ * JWT mode that the answer just ended (see `useLtAuth()`, the stale-JWT cleanup).
+ *
+ * INTERNAL — not part of the public API.
+ */
+export function isLtJwtUnserved(): boolean {
+  return import.meta.client && ltJwtServedValue === false;
+}
+
+/**
+ * Whether the API hands out JWTs (client only, since 4.1.0): `true` only when `/features` said
+ * `jwt: true`. Waits for a features request already on its way; with none noted in this tab (a
+ * project that uses `ltAuthFetch` without `useLtAuth()`, or a JWT request that runs first) it asks
+ * `/features` itself, once, and again after a failed request. ng-base decides the same way
+ * (`apiServesJwt()`).
+ */
+async function ltApiServesJwt(basePath?: string): Promise<boolean> {
+  if (!ltJwtServed) {
+    noteLtJwtServedBy(
+      fetch(`${getLtApiBase(basePath)}/features`, { method: 'GET' }).then((response) =>
+        response.ok ? response.json() : Promise.reject(new Error(`GET /features answered ${response.status}`)),
+      ),
+    );
+  }
+  return (await ltJwtServed) === true;
+}
+
+/**
  * Forget what any features request said about JWT.
  *
  * INTERNAL — test-only. Module-scope state survives every test in a file that does not call
@@ -842,11 +890,25 @@ export function noteLtJwtServedByPayload(features: Record<string, unknown>): voi
  */
 export function resetLtJwtServedState(): void {
   ltJwtServed = undefined;
+  ltJwtServedValue = undefined;
+}
+
+/**
+ * Warn once that an API reporting `jwt: true` does not hand out a JWT. Up to 4.0.12 such a failure
+ * was swallowed: the client stayed on the session cookie, and a stage whose `/token` answered 500 for
+ * two months behaved unlike production without anybody noticing. 401 and 403 stay silent: the
+ * session is simply gone, which the caller handles.
+ */
+function warnLtJwtUnavailable(detail: string): void {
+  warnOnce(
+    'jwt-unavailable',
+    `[LtAuth] The API reports jwt: true in /features, but GET /token ${detail}. The app stays on the session cookie; check betterAuth.jwt and the /token route of the API.`,
+  );
 }
 
 /**
  * `GET <auth>/token` with the session cookie: a fresh JWT, or `null` (refused, not JWT-shaped,
- * offline, or an API whose `/features` said `jwt: false`, see {@link noteLtJwtServedBy}).
+ * offline, or an API whose `/features` did not say `jwt: true`, see {@link noteLtJwtServedBy}).
  *
  * INTERNAL — the one place a JWT is fetched: {@link attemptLtJwtSwitch}, the 401 recovery of
  * {@link createLtAuthFetch} and `useLtAuth().switchToJwtMode()` all go through it. Not part of the
@@ -864,7 +926,7 @@ export async function requestLtJwt(basePath?: string): Promise<null | string> {
     return null;
   }
   const epoch = ltSignOutEpoch;
-  if (import.meta.client && ltJwtServed && (await ltJwtServed) === false) {
+  if (!(await ltApiServesJwt(basePath))) {
     return null;
   }
   try {
@@ -873,13 +935,21 @@ export async function requestLtJwt(basePath?: string): Promise<null | string> {
       method: 'GET',
     });
     if (!response.ok) {
+      if (response.status !== 401 && response.status !== 403) {
+        warnLtJwtUnavailable(`answered ${response.status}`);
+      }
       return null;
     }
     const data = (await response.json()) as null | { token?: unknown };
     const token = data?.token;
+    if (!isLtJwtShaped(token)) {
+      warnLtJwtUnavailable('answered without a JWT');
+      return null;
+    }
     // A JWT of a session that ended while it was on its way is stored by no caller (see ltSignOutEpoch)
-    return isLtJwtShaped(token) && epoch === ltSignOutEpoch ? token : null;
+    return epoch === ltSignOutEpoch ? token : null;
   } catch {
+    warnLtJwtUnavailable('could not be read (network, CORS or no JSON)');
     return null;
   }
 }

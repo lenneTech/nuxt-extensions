@@ -159,7 +159,7 @@ the API with the app server's address…", tells projects what to do.
 ## Authentication (Better Auth)
 
 - SSR-safe session management via `useLtAuth()`
-- Auth requests go **directly** to the backend Better-Auth endpoints (`basePath: '/iam'`) via `ltAuthFetch` (Cookie/JWT dual-mode) — the module ships **no** local Nitro `/api/auth/**` proxy
+- Auth requests go **directly** to the backend Better-Auth endpoints (`basePath: '/iam'`) via `ltAuthFetch` (the session cookie; JWT only when the API reports `jwt: true`) — the module ships **no** local Nitro `/api/auth/**` proxy
 - Protected-route gating is the consumer's own middleware (see "Custom Auth Middleware Pattern" below); the module only registers the optional `lt-system-setup` middleware
 - Passkey (WebAuthn) support via `@better-auth/passkey` peer dependency
 - 2FA (TOTP) support built-in
@@ -170,7 +170,7 @@ the API with the app server's address…", tells projects what to do.
 1. Frontend calls `useLtAuth().signIn()` / `.signUp()`
 2. The Better-Auth client sends the request straight to the backend Better-Auth endpoints (`basePath: '/iam'`), with the base URL resolved by `buildLtApiUrl` (`NUXT_PUBLIC_API_URL` / SSR `NUXT_API_URL`)
 3. The backend sets the session as an `httpOnly` cookie (`iam.session_token`); `lt-auth-state` is the non-httpOnly client-side cache used by middleware
-4. Subsequent authenticated requests use `ltAuthFetch` (Cookie mode by default, JWT fallback)
+4. Subsequent authenticated requests use `ltAuthFetch` (cookie mode; JWT mode only with an API that reports `jwt: true`, since 4.1.0)
 
 ### One authenticated fetch (DEV-4074)
 
@@ -179,7 +179,8 @@ the API with the app server's address…", tells projects what to do.
 renewed an expired JWT. Do not write a third one; a caller with its own state passes it in.
 
 - **A 401 while signed in fetches a JWT once and retries once, in the browser only** (on the server
-  the 401 goes back to the caller, see "SSR requests reach the API…" above). Cookie mode: the switch to JWT.
+  the 401 goes back to the caller, see "SSR requests reach the API…" above), and only from an API
+  that reports `jwt: true` (see below). Cookie mode: the switch to JWT.
   JWT mode: the bearer had expired (15 minutes against a 7-day session). One `GET <basePath>/token`
   per burst, shared by every caller (`requestLtJwtAfter401`); each caller stores the token where it
   keeps its own (`adoptJwt`: the cookies, or the composable's `useCookie` refs).
@@ -193,18 +194,31 @@ renewed an expired JWT. Do not write a third one; a caller with its own state pa
 - **The JWT comes from `auth.basePath`.** Without an argument, `ltAuthFetch`, `createLtAuthFetch()`
   and `attemptLtJwtSwitch()` read it from the runtime config. `requestLtJwt()` is the only place a
   JWT is fetched, `useLtAuth().switchToJwtMode()` included.
-- **An API that reports `jwt: false` in `/features` is never asked for a JWT.** nest-server with
-  `betterAuth.jwt: false` answers `/token` with 404; before this, every sign-in, session check and
-  401 cost one 404 with a console error. `fetchFeatures()` hands its request to
-  `noteLtJwtServedBy()`, and `requestLtJwt()` returns `null` without a request once the answer said
-  `false`. It awaits a features request still in flight (at app start `validateSession()` asks for
-  the JWT while it is). Features an SSR render fetched (the starter's register page) reach the
-  client in the payload, and the client fetches none of its own: `useLtAuth()` then hands the
-  payload state to `noteLtJwtServedByPayload()`, which counts only while nothing in the tab was
-  noted, so a second `useLtAuth()` call never replaces a request in flight. Client only; a missing
-  flag or a failed request keeps today's behaviour.
-  No module option on purpose: the API is the one source, and a second switch in the app could
-  disagree with it. `test/jwt-disabled-api.test.ts` holds this.
+- **Only an API that reports `jwt: true` in `/features` is asked for a JWT** (since 4.1.0; Kai, Dec
+  2026: the stack signs in through the httpOnly session cookie, JWT is the API's opt-in, nest-server
+  `betterAuth.jwt`). A missing flag, a failed features request or none at all mean no JWT. Up to
+  4.0.12 everything but `jwt: false` asked, and a stage whose `/token` answered 500 for two months
+  behaved unlike production unnoticed: `switchToJwtMode().catch(() => {})` kept it on the cookie.
+  `fetchFeatures()` hands its request to `noteLtJwtServedBy()`; `requestLtJwt()` awaits it (at app
+  start `validateSession()` asks for the JWT while it is in flight), and with nothing noted in the
+  tab it asks `/features` itself, once (`ltApiServesJwt()`, as ng-base's `apiServesJwt()`). A
+  failed request is not remembered (it keeps only an earlier answer), so the next JWT request asks
+  again: remembered, one 502 during a deploy ended JWT renewal for the tab, and a stored JWT then
+  expired into 401s until a reload.
+  Features an SSR render fetched (the starter's register page) reach the client in the payload:
+  `noteLtJwtServedByPayload()` counts them only while nothing in the tab was noted, so a second
+  `useLtAuth()` call never replaces a request in flight. Client only. A JWT the sign-in answer
+  already carries (`cookies: false`, 2FA, social) is stored as before: the API handed it over.
+- **`jwt: false` ends a stored JWT mode** (`leaveJwtModeWhenUnserved()` in `useLtAuth()`, on a
+  live answer and on the payload): `lt-jwt-token` is deleted, the user stays signed in on the
+  session cookie, so existing users move over on their next visit. Only an explicit `false`; an
+  unknown flag deletes nothing. `validateSession()` never puts JWT mode back once the tab knows
+  `false` (`isLtJwtUnserved()`): another instance's `useCookie` ref may still hold the token.
+- **A broken `/token` on an API that reports `jwt: true` warns once** (`warnLtJwtUnavailable`):
+  every status but 401/403, a 2xx without a JWT, no connection. 401/403 is a gone session.
+  No module option for any of this, on purpose: the API is the one source, and a second switch in
+  the app could disagree with it. ng-base behaves the same. `test/jwt-disabled-api.test.ts` holds
+  this; suites that test the JWT paths model a JWT API with `serveLtJwt()` (`test/stubs/jwt-api.ts`).
 
 ## AI Assistant Flow
 
@@ -396,7 +410,8 @@ unchanged. That token is the session token, the value the API keeps in the httpO
   With `cookies: false` those requests, and the cookie-only `/iam/token` itself, then worked only
   because nest-server reads the JWT cookie when no bearer comes, and before 12.11.2 it ignored
   `COOKIE_PREFIX` there. Another user, or JWT mode without a stored JWT, starts on `'cookie'`.
-  **The `/iam/token` request on every page load stays, in JWT mode too.** With `cookies: false`
+  **The `/iam/token` request on every page load stays, in JWT mode too, wherever the API reports
+  `jwt: true`.** With `cookies: false`
   nest-server sets no session cookie, so `/iam/token` can only be paid for by a JWT cookie that is
   still valid, and an expired JWT cannot be renewed at all; ng-base renews before sending
   (`currentJwt()`), this module has nothing like it. Asking `/iam/token` only in cookie mode was

@@ -6,6 +6,35 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 the scheme in the README section "Versioning": MAJOR is the Nuxt major, MINOR is a change you have
 to act on when you update, PATCH is a fix or addition you can take as it is.
 
+## [4.1.0] - 2026-12-11
+
+Most projects do nothing. The app now uses a JWT only when the API reports `jwt: true` in
+`GET <basePath>/features`, and otherwise stays on the httpOnly session cookie. Read
+[`migration-guides/4.0.x-to-4.1.0.md`](migration-guides/4.0.x-to-4.1.0.md) if your app relies on JWT
+mode: from nest-server 12.16.0 on, an API with cookies reports `jwt: false` unless
+`betterAuth.jwt: true` is set.
+
+### Changed
+
+- **No `/token` request, and so no JWT mode, unless `/features` reports `jwt: true`.** Up to 4.0.12
+  every API that did not report `jwt: false` was asked, including one without the flag and one whose
+  features request failed, and a broken `/token` went unnoticed. A missing flag or a failed features
+  request now means no JWT; a failed request is not remembered, so the next JWT request asks again.
+  `switchToJwtMode()`, `refreshJwtToken()` and `attemptLtJwtSwitch()` return `false` there. A JWT the
+  sign-in answer carries (`cookies: false`, 2FA, social sign-in) is stored as before.
+- Development dependencies: vue-tsc 3.4.1, oxlint 1.97.0, oxfmt 0.82.0, @nuxt/ui 4.13.2,
+  @playwright/test 1.65.2, @types/node 26.6.12; the overrides in the build and test tooling raised
+  (glob 14.0.9, minimatch 11.0.12, tar 8.1.7), and new ones for css-what 8.1.0 and ws 8.23.2. better-auth
+  stays 1.7.29, the version nest-server uses. The runtime dependency and the peer ranges are unchanged.
+
+### Added
+
+- **`jwt: false` ends a JWT mode stored before.** On the next features answer `lt-jwt-token` is
+  deleted and the user goes on on the session cookie, so existing users move over on their next
+  visit. Only an explicit `false` does this; an unknown flag deletes nothing.
+- **A broken `/token` on an API that reports `jwt: true` is reported once in the console**: every
+  status but 401/403, a 2xx without a JWT, or no connection.
+
 ## [4.0.12] - 2026-12-09
 
 Nothing to do when you update. Server-side rendering no longer sends a `/token` request after a

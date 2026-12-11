@@ -14,7 +14,7 @@ navigation:
 ## Features
 
 - **Better-Auth integration** - login, 2FA, passkey / WebAuthn, sign-in through social providers (SSO)
-- **Cookie / JWT dual mode** - automatic fallback from cookies to JWT
+- **Cookie session by default** - JWT mode only when the API opts in (`jwt: true` in `/features`)
 - **TUS file upload** - resumable uploads with pause / resume
 - **AI assistant** - composables for the AI module of nest-server
 - **Offline sync** - read and write offline, reconcile with the nest-server sync module (opt-in)
