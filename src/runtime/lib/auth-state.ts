@@ -795,6 +795,9 @@ let ltJwtServed: Promise<boolean | undefined> | undefined;
 /** The last flag {@link ltJwtServed} resolved to, for the callers that cannot wait (see {@link isLtJwtUnserved}). */
 let ltJwtServedValue: boolean | undefined;
 
+/** Whether {@link ltJwtServedValue} comes from an answer of the API (a failed request never sets it). */
+let ltJwtServedAnswered = false;
+
 /**
  * Learn from a `GET <auth>/features` request whether the API hands out JWTs at all (its `jwt` flag).
  *
@@ -812,26 +815,30 @@ export function noteLtJwtServedBy(featuresRequest: Promise<unknown>): void {
     return;
   }
   const before = ltJwtServed;
-  const noted: Promise<boolean | undefined> = featuresRequest.then(
-    (features) => {
-      const jwt = (features as null | Record<string, unknown> | undefined)?.jwt;
-      return typeof jwt === 'boolean' ? jwt : undefined;
-    },
-    () => {
-      // A failure decides nothing and is not remembered: without an earlier answer the next JWT
-      // request asks again (as ng-base's ensureFeatures()). Remembered, one 502 during a deploy
-      // ended JWT renewal for the tab, and a stored JWT then expired into 401s until a reload.
-      if (ltJwtServed === noted) {
-        ltJwtServed = before;
-      }
-      return before;
-    },
-  );
+  // A failure decides nothing and is not remembered: without an earlier answer the next JWT request
+  // asks again (as ng-base's ensureFeatures()). Remembered, one 502 during a deploy ended JWT renewal
+  // for the tab, and a stored JWT then expired into 401s until a reload. Decided in the first
+  // handler, so a JWT request right after the failed one already sees the earlier state.
+  const forget = (): typeof before => {
+    if (ltJwtServed === noted) {
+      ltJwtServed = before;
+    }
+    return before;
+  };
+  const noted: Promise<boolean | undefined> = featuresRequest.then((features) => {
+    // Only an object is an answer (as ng-base): a 200 with a proxy's HTML page counts as a failure
+    if (features === null || typeof features !== 'object' || Array.isArray(features)) {
+      return forget();
+    }
+    const jwt = (features as Record<string, unknown>).jwt;
+    return typeof jwt === 'boolean' ? jwt : undefined;
+  }, forget);
   ltJwtServed = noted;
   void noted.then((served) => {
     // Only the latest request decides, also when an earlier one answers after it
     if (ltJwtServed === noted) {
       ltJwtServedValue = served;
+      ltJwtServedAnswered = true;
     }
   });
 }
@@ -865,6 +872,19 @@ export function isLtJwtUnserved(): boolean {
 }
 
 /**
+ * Whether the API answered `/features` in this tab without `jwt: true` (synchronous; `false` while no
+ * answer came, after a failed request too). Only then can a `get-session` without a bearer prove the
+ * session cookie: with JWTs on, nest-server also takes a valid `lt-jwt-token` cookie as the credential
+ * when no bearer comes (`core-better-auth.middleware.ts`, "Strategy 2"). The 401 interceptor's switch
+ * to the session cookie (`goOnOnSessionCookie()`) asks it first.
+ *
+ * INTERNAL — not part of the public API.
+ */
+export function isLtJwtWithheldByAnswer(): boolean {
+  return import.meta.client && ltJwtServedAnswered && ltJwtServedValue !== true;
+}
+
+/**
  * Whether the API hands out JWTs (client only, since 4.1.0): `true` only when `/features` said
  * `jwt: true`. Waits for a features request already on its way; with none noted in this tab (a
  * project that uses `ltAuthFetch` without `useLtAuth()`, or a JWT request that runs first) it asks
@@ -891,6 +911,7 @@ async function ltApiServesJwt(basePath?: string): Promise<boolean> {
 export function resetLtJwtServedState(): void {
   ltJwtServed = undefined;
   ltJwtServedValue = undefined;
+  ltJwtServedAnswered = false;
 }
 
 /**

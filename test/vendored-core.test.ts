@@ -35,4 +35,17 @@ describe('vendored core', () => {
   it('the Nitro code is typechecked from the repository root', () => {
     expect(existsSync(resolve(process.cwd(), 'tsconfig.server.json'))).toBe(true);
   });
+
+  // In a vendored copy the cli removes the PublicRuntimeConfig augmentation, so the type of
+  // `nuxt.options.runtimeConfig.public.ltExtensions` is the one Nuxt generates from the values:
+  // `tenant.roleHierarchy` becomes `{ member, manager, owner }`. A direct assignment of this module's
+  // `Record<string, number>` failed `typecheck` in every vendor-mode project from 4.0.9 to 4.1.0
+  // (TS2322, found in a project generated from nuxt-base-starter 4.1.0). The object is typed against
+  // the module's own interface and handed over with Object.assign, which the generated type accepts.
+  it('hands the public runtime config over without assigning to the type Nuxt generates', () => {
+    const source = readFileSync(resolve(process.cwd(), 'src/module.ts'), 'utf8');
+    expect(source).not.toMatch(/runtimeConfig\.public\.ltExtensions\s*=/);
+    expect(source).toMatch(/const ltExtensionsRuntimeConfig: LtExtensionsPublicRuntimeConfig\['ltExtensions'\] = \{/);
+    expect(source).toMatch(/Object\.assign\(nuxt\.options\.runtimeConfig\.public, \{ ltExtensions: ltExtensionsRuntimeConfig \}\)/);
+  });
 });

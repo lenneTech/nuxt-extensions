@@ -10,9 +10,9 @@
  *  - probe undecided → keep the user logged in (API unreachable ≠ logged out)
  */
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { setLtSignedOutAtValidation } from '../src/runtime/lib/auth-state';
+import { clearLtAuthCookies, noteLtJwtServedBy, resetLtJwtServedState, setLtSignedOutAtValidation } from '../src/runtime/lib/auth-state';
 
 // Controllable stand-in for useLtAuth(). `isJwtMode` / `switchToJwtMode` are
 // read by the probe: a live COOKIE session while the failing request carried a
@@ -22,7 +22,10 @@ const authStub = vi.hoisted(() => ({
   fetchWithAuth: vi.fn(),
   isAuthenticated: { value: true },
   isJwtMode: { value: false },
+  jwtToken: { value: null as null | string },
+  setUser: vi.fn(),
   switchToJwtMode: vi.fn(async () => true),
+  user: { value: null as null | Record<string, unknown> },
 }));
 
 vi.mock('../src/runtime/composables/auth/use-lt-auth', () => ({
@@ -71,9 +74,13 @@ function probeResolvesWith(body: unknown, status = 200): void {
 beforeEach(() => {
   authStub.clearUser.mockReset();
   authStub.fetchWithAuth.mockReset();
-  authStub.switchToJwtMode.mockClear();
+  authStub.switchToJwtMode.mockReset();
+  authStub.switchToJwtMode.mockResolvedValue(true);
+  authStub.setUser.mockReset();
   authStub.isAuthenticated.value = true;
   authStub.isJwtMode.value = false;
+  authStub.jwtToken.value = null;
+  authStub.user.value = null;
   setLtSignedOutAtValidation(false);
   window.location.href = 'https://app.example.com/app/board';
 });
@@ -291,6 +298,146 @@ describe('auth interceptor — what counts as a verdict about the session', () =
     // probe keeps answering "alive": a loop with the UI still showing a login.
     expect(authStub.switchToJwtMode).toHaveBeenCalledTimes(1);
     expect(authStub.clearUser).not.toHaveBeenCalled();
+  });
+
+  describe('no JWT to be had while the cookie session is alive', () => {
+    const JWT = 'eyJhbGciOiJFZERTQSJ9.eyJzdWIiOiJ1c2VyLTEifQ.c2lnbmF0dXJl';
+    const USER = { email: 'someone@test.com', id: 'u1', name: 'Someone' };
+    let originalFetch: typeof globalThis.fetch;
+    let cookieProbe: ReturnType<typeof vi.fn>;
+
+    /** What the tab's last `/features` request said (`noteLtJwtServedBy`, as `fetchFeatures()` hands it over). */
+    async function featuresAnswered(answer: (() => Promise<unknown>) | null): Promise<void> {
+      resetLtJwtServedState();
+      if (answer) {
+        noteLtJwtServedBy(answer());
+      }
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+
+    beforeEach(async () => {
+      originalFetch = globalThis.fetch;
+      // An API that answers /features without jwt: true, so nothing but the session cookie can carry
+      // the cookie-only get-session (nest-server reads the JWT cookie only with JWTs switched on)
+      await featuresAnswered(async () => ({ passkey: true }));
+      authStub.isJwtMode.value = true;
+      authStub.jwtToken.value = JWT;
+      authStub.user.value = USER;
+      // The API hands out no JWT (an API without the jwt flag, or a broken /token)
+      authStub.switchToJwtMode.mockResolvedValue(false);
+      probeResolvesWith({ session: { id: 's1' }, user: { id: 'u1' } });
+    });
+
+    afterEach(() => {
+      globalThis.fetch = originalFetch;
+      resetLtJwtServedState();
+    });
+
+    function cookieSession(body: unknown): void {
+      cookieProbe = vi.fn(async () => new Response(JSON.stringify(body), { status: 200 }));
+      globalThis.fetch = cookieProbe as unknown as typeof globalThis.fetch;
+    }
+
+    it('goes on on the session cookie when the cookie alone carries the session', async () => {
+      const handleUnauthorized = await setupInterceptor();
+      cookieSession({ session: { id: 's1' }, user: { id: 'u1' } });
+
+      await handleUnauthorized('https://api.example.com/measures');
+
+      // Asked with the cookie only: the bearer cannot have answered for it
+      expect(cookieProbe).toHaveBeenCalledTimes(1);
+      const [url, init] = cookieProbe.mock.calls[0] as [string, RequestInit];
+      expect(url).toBe('https://api.example.com/iam/get-session');
+      expect(init.credentials).toBe('include');
+      expect(new Headers(init.headers).has('authorization')).toBe(false);
+      // Without it every request after the JWT expired went on failing with 401, signed in by name
+      expect(authStub.setUser).toHaveBeenCalledWith(USER, 'cookie');
+      expect(authStub.jwtToken.value).toBeNull();
+      expect(authStub.clearUser).not.toHaveBeenCalled();
+    });
+
+    it('goes on on the session cookie, too, when the API reports jwt: false', async () => {
+      await featuresAnswered(async () => ({ jwt: false }));
+      const handleUnauthorized = await setupInterceptor();
+      cookieSession({ session: { id: 's1' }, user: { id: 'u1' } });
+
+      await handleUnauthorized('https://api.example.com/measures');
+
+      expect(authStub.setUser).toHaveBeenCalledWith(USER, 'cookie');
+    });
+
+    // With JWTs switched on, nest-server takes a valid `lt-jwt-token` cookie as the credential when no
+    // bearer comes (core-better-auth.middleware.ts, "Strategy 2"), so the cookie-only get-session can
+    // answer on the JWT itself. With `cookies: false` that JWT is the only credential: deleting it after
+    // a /token hiccup (429 from the shared limiter, a 5xx) signed a live user out. The get-session
+    // below answers a session as nest-server would on the JWT cookie.
+    it.each([
+      ['the API reports jwt: true (a /token that failed for a moment)', async () => ({ jwt: true })],
+      ['the features request failed', async () => Promise.reject(new Error('502 during a deploy'))],
+      ['the features request answered no object (a proxy page with 200)', async () => '<!doctype html><title>Gateway</title>'],
+      ['no features request answered in this tab', null],
+    ] as Array<[string, (() => Promise<unknown>) | null]>)('keeps JWT mode and the JWT when %s', async (_label, answer) => {
+      await featuresAnswered(answer);
+      const handleUnauthorized = await setupInterceptor();
+      cookieSession({ session: { id: 's1' }, user: { id: 'u1' } });
+
+      await handleUnauthorized('https://api.example.com/measures');
+
+      expect(cookieProbe).not.toHaveBeenCalled();
+      expect(authStub.setUser).not.toHaveBeenCalled();
+      expect(authStub.jwtToken.value).toBe(JWT);
+      expect(authStub.clearUser).not.toHaveBeenCalled();
+    });
+
+    it('stays in JWT mode when the cookie alone carries no session (an API with cookies: false)', async () => {
+      const handleUnauthorized = await setupInterceptor();
+      cookieSession(null);
+
+      await handleUnauthorized('https://api.example.com/measures');
+
+      expect(authStub.setUser).not.toHaveBeenCalled();
+      expect(authStub.jwtToken.value).toBe(JWT);
+    });
+
+    it('writes nothing for a user who signed out while the cookie was asked', async () => {
+      const handleUnauthorized = await setupInterceptor();
+      cookieProbe = vi.fn(async () => {
+        clearLtAuthCookies(); // the sign-out of another useLtAuth() instance
+        return new Response(JSON.stringify({ session: { id: 's1' }, user: { id: 'u1' } }), { status: 200 });
+      });
+      globalThis.fetch = cookieProbe as unknown as typeof globalThis.fetch;
+
+      await handleUnauthorized('https://api.example.com/measures');
+
+      expect(authStub.setUser).not.toHaveBeenCalled();
+    });
+
+    it('keeps a JWT that a parallel request renewed while the cookie was asked', async () => {
+      const handleUnauthorized = await setupInterceptor();
+      const RENEWED = 'eyJhbGciOiJFZERTQSJ9.eyJzdWIiOiJ1c2VyLTIifQ.c2lnbmF0dXJl';
+      cookieProbe = vi.fn(async () => {
+        authStub.jwtToken.value = RENEWED;
+        return new Response(JSON.stringify({ session: { id: 's1' }, user: { id: 'u1' } }), { status: 200 });
+      });
+      globalThis.fetch = cookieProbe as unknown as typeof globalThis.fetch;
+
+      await handleUnauthorized('https://api.example.com/measures');
+
+      expect(cookieProbe).toHaveBeenCalledTimes(1);
+      expect(authStub.setUser).not.toHaveBeenCalled();
+      expect(authStub.jwtToken.value).toBe(RENEWED);
+    });
+
+    it('asks nothing more when a fresh JWT came', async () => {
+      const handleUnauthorized = await setupInterceptor();
+      cookieSession({ session: { id: 's1' }, user: { id: 'u1' } });
+      authStub.switchToJwtMode.mockResolvedValue(true);
+
+      await handleUnauthorized('https://api.example.com/measures');
+
+      expect(cookieProbe).not.toHaveBeenCalled();
+      expect(authStub.setUser).not.toHaveBeenCalled();
+    });
   });
 
   it('does not touch the JWT when the app runs in cookie mode', async () => {

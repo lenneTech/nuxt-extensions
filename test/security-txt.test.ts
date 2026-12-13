@@ -264,7 +264,8 @@ describe('securityTxt module wiring', () => {
 
   it('writes the values into the server-only runtime config, never the public one', () => {
     expect(moduleSource).toMatch(/\(nuxt\.options\.runtimeConfig as any\)\.ltExtensions = \{[\s\S]*securityTxt: \{/);
-    const publicBlock = moduleSource.match(/runtimeConfig\.public\.ltExtensions = \{[\s\S]*?\n {4}\};/)?.[0];
+    // The public block is built as its own object and handed over with Object.assign (test/vendored-core.test.ts)
+    const publicBlock = moduleSource.match(/const ltExtensionsRuntimeConfig: LtExtensionsPublicRuntimeConfig\['ltExtensions'\] = \{[\s\S]*?\n {4}\};/)?.[0];
     expect(publicBlock).toBeDefined();
     expect(publicBlock).not.toContain('securityTxt');
   });

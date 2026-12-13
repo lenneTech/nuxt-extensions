@@ -207,13 +207,35 @@ renewed an expired JWT. Do not write a third one; a caller with its own state pa
   expired into 401s until a reload.
   Features an SSR render fetched (the starter's register page) reach the client in the payload:
   `noteLtJwtServedByPayload()` counts them only while nothing in the tab was noted, so a second
-  `useLtAuth()` call never replaces a request in flight. Client only. A JWT the sign-in answer
+  `useLtAuth()` call never replaces a request in flight. Client only. An answer is an object: a
+  200 with something else (a proxy's HTML page) counts as a failed request (4.1.1, as ng-base).
+  **Only an answer counts**
+  (`lt-auth-features-answered`): a failed app-start request sets `lt-auth-features-fetched` back to
+  `false`, so the next `useLtAuth()` call asks again. In 4.1.0 it stayed `true`, the next call noted
+  the empty features of the failed request as an answer, and an API reporting `jwt: true` was asked
+  for no JWT in that tab until a reload. A JWT the sign-in answer
   already carries (`cookies: false`, 2FA, social) is stored as before: the API handed it over.
 - **`jwt: false` ends a stored JWT mode** (`leaveJwtModeWhenUnserved()` in `useLtAuth()`, on a
   live answer and on the payload): `lt-jwt-token` is deleted, the user stays signed in on the
   session cookie, so existing users move over on their next visit. Only an explicit `false`; an
   unknown flag deletes nothing. `validateSession()` never puts JWT mode back once the tab knows
   `false` (`isLtJwtUnserved()`): another instance's `useCookie` ref may still hold the token.
+  A live answer that arrives after a sign-out ends nothing (sign-out epoch): this instance's refs
+  may still hold the user who signed out, and `setUser()` would write them back (4.1.0).
+- **JWT mode on an API that answered without `jwt: true` goes on on the session cookie** (since
+  4.1.1, `goOnOnSessionCookie()` in the 401 interceptor): the probe finds the session alive, no
+  fresh JWT comes (`requestLtJwt()` asks none from such an API), and a `get-session` without a
+  bearer still finds it. Then `lt-jwt-token` is deleted and the user goes on in cookie mode. In
+  4.1.0 the expired JWT kept going out, every request failed with 401 and the probe kept answering
+  "alive". **Only after a features answer without `jwt: true`** (`isLtJwtWithheldByAnswer()`), never
+  with JWTs on or without an answer: nest-server then also takes a valid `lt-jwt-token` cookie as the
+  credential when no bearer comes (`core-better-auth.middleware.ts`, "Strategy 2"), so the check
+  could pass on the JWT itself, and with `cookies: false`, after a `/token` that failed for a moment
+  (429 from the shared limiter, a 5xx), deleting it signed a live user out (found by ng-base's
+  release review). A broken `/token` under `jwt: true` therefore keeps JWT mode, as up to 4.1.0.
+  Nothing is written when a sign-out, leaving JWT mode or a JWT a parallel request renewed came while
+  the cookie was asked; the probe's verdict never changes. ng-base does the same (22.3.1).
+  `test/auth-interceptor.test.ts` holds this.
 - **A broken `/token` on an API that reports `jwt: true` warns once** (`warnLtJwtUnavailable`):
   every status but 401/403, a 2xx without a JWT, no connection. 401/403 is a gone session.
   No module option for any of this, on purpose: the API is the one source, and a second switch in
@@ -842,6 +864,13 @@ fields at `app:beforeMount` and restores them at `app:mounted`, dispatching a sy
 - **The `nuxt/schema` blocks in `runtime/types/module.ts` augment `PublicRuntimeConfig` and nothing
   else.** Vendoring turns them into project source, where they cause TS2310, and the cli removes a
   block only while it holds that one interface. Type server-only config where it is read.
+- **`src/module.ts` never assigns to `nuxt.options.runtimeConfig.public.ltExtensions` directly.**
+  Without the augmentation the target is the type Nuxt generates from the values, where
+  `tenant.roleHierarchy` is `{ member, manager, owner }`: a direct assignment of
+  `Record<string, number>` failed `typecheck` in every vendor-mode project from 4.0.9 to 4.1.0
+  (TS2322), unseen here because npm mode never type-checks this file. The object is typed against
+  `LtExtensionsPublicRuntimeConfig['ltExtensions']` and handed over with `Object.assign`
+  (`test/vendored-core.test.ts`).
 
 ## Transition Components and Tailwind 4
 

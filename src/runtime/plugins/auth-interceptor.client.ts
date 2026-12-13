@@ -21,7 +21,7 @@ import type { NuxtApp, ObjectPlugin, Plugin } from '#app';
 import { defineNuxtPlugin } from '#imports';
 
 import { useLtAuth } from '../composables/auth/use-lt-auth';
-import { getLtApiBase, isLtSignedOutAtValidation } from '../lib/auth-state';
+import { getLtApiBase, getLtSignOutEpoch, isLtJwtWithheldByAnswer, isLtSignedOutAtValidation, setLtJwtToken } from '../lib/auth-state';
 
 // Wrapped like every other plugin of this module: a bare function default export
 // makes Nuxt warn at build time (NUXT_B2007) in every consuming app.
@@ -173,13 +173,58 @@ export default defineNuxtPlugin((nuxtApp: NuxtApp): void => {
       // caller is fine — it means the bearer is stale. Without minting a fresh
       // one, every following request 401s again and the probe keeps answering
       // "alive": a loop with the UI still showing the user as signed in.
-      if (alive && isJwtMode.value) {
-        await switchToJwtMode().catch(() => false);
+      if (alive && isJwtMode.value && !(await switchToJwtMode().catch(() => false))) {
+        await goOnOnSessionCookie();
       }
 
       return alive;
     } catch {
       return null;
+    }
+  }
+
+  /**
+   * JWT mode with no JWT to be had, while the session is alive: go on on the session cookie when
+   * the cookie alone carries the session (since 4.1.1).
+   *
+   * Only where the API answered `/features` without `jwt: true` ({@link isLtJwtWithheldByAnswer}):
+   * `requestLtJwt()` then asks for no JWT at all, and JWT mode sent the expired JWT, so every request
+   * failed with 401 while the probe answered "alive" from the cookie: signed in by name, nothing
+   * working, until the user signed out. Never with JWTs on or without an answer: nest-server then
+   * also takes a valid `lt-jwt-token` cookie as the credential when no bearer comes ("Strategy 2"),
+   * so the check below could pass on the JWT itself, and with `cookies: false` deleting it after a
+   * failed `/token` (429 from the shared limiter, a 5xx) signed a live user out. ng-base decides the
+   * same (22.3.1). Asked without a bearer; with JWTs off a session in the answer comes from the
+   * session cookie. Never changes the verdict of the probe.
+   */
+  async function goOnOnSessionCookie(): Promise<void> {
+    if (!isLtJwtWithheldByAnswer()) {
+      return;
+    }
+    const { isJwtMode, jwtToken, setUser, user } = getAuth();
+    const epoch = getLtSignOutEpoch();
+    const refused = jwtToken.value;
+    try {
+      const response = await fetch(`${getLtApiBase()}/get-session`, { credentials: 'include', method: 'GET' });
+      if (!response.ok) {
+        return;
+      }
+      const data = (await response.json().catch(() => null)) as { session?: unknown; user?: unknown } | null;
+      if (!data || !(data.user || data.session)) {
+        return;
+      }
+      // Changed while the answer was on its way: a sign-out (nothing of the session that ended is
+      // written), JWT mode already left, or a JWT that a parallel request renewed (kept)
+      if (getLtSignOutEpoch() !== epoch || !isJwtMode.value || jwtToken.value !== refused) {
+        return;
+      }
+      jwtToken.value = null;
+      setLtJwtToken(null);
+      if (user.value) {
+        setUser(user.value, 'cookie');
+      }
+    } catch {
+      // No verdict about the cookie: JWT mode stays as it was
     }
   }
 

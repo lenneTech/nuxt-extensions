@@ -142,6 +142,9 @@ overrides:
   # Verified 2026-12-11: unchanged — no new brace-expansion advisory, 2.1.8 / 5.1.4 still the newest in their majors;
   # minimatch 11.0.12 requests `^5.0.12`, and fresh resolves with and without the block both pick one 5.1.4, no 2.x copy.
   # Still latent.
+  # Verified 2026-12-13 (pnpm 11.29.1): unchanged — no new brace-expansion advisory, 2.1.8 / 5.1.4 still the newest in their
+  # majors; minimatch 11.0.12 requests `^5.0.12`, and fresh resolves with and without the block both pick one 5.1.4, no 2.x
+  # copy. Still latent.
   'brace-expansion@>=2.0.0 <2.1.7': '2.1.8'
   'brace-expansion@>=5.0.0 <5.0.12': '5.1.4'
   # `minimatch@>=5.0.0 <10.2.6` -> 10.2.6 was removed on 2026-10-24. It existed because only
@@ -280,6 +283,14 @@ overrides:
   # readdir-glob takes minimatch 10.2.6 again and `pnpm audit` reports GHSA-g3hv-75wg-m249 and GHSA-c859-jr93-m5j4, so the
   # minimatch entry stays LOAD-BEARING. Both glob entries still LATENT (@vercel/nft 1.11.22 requests `^14.0.7`;
   # archiver-utils is not in the tree).
+  #
+  # Verified 2026-12-13: no new glob or minimatch advisory since 2026-12-05, keys unchanged. glob 14.0.9 is still the newest
+  # 14.x. minimatch target HELD at 11.0.12: 11.0.13 (2026-12-12T22:12Z) was younger than 24h on this run, and glob 14.0.9's
+  # `^11.0.8` takes 11.0.12 under the gate, so one copy today; raise it to the newest 11.x on the next run. archiver 8.0.0
+  # (latest) > readdir-glob 3.0.0 (minimatch `^10.2.2`) unchanged. Fresh resolves: with the block one glob 14.0.9 and one
+  # minimatch 11.0.12, audit clean; without it readdir-glob takes minimatch 10.2.6 again and `pnpm audit` reports
+  # GHSA-g3hv-75wg-m249 and GHSA-c859-jr93-m5j4, so the minimatch entry stays LOAD-BEARING. Both glob entries still LATENT
+  # (@vercel/nft 1.11.22 requests `^14.0.7`; archiver-utils is not in the tree).
   '@vercel/nft>glob@<14.0.6': '14.0.9'
   'archiver-utils>glob@<14.0.6': '14.0.9'
   'readdir-glob>minimatch@<11.0.10': '11.0.12'
@@ -321,6 +332,8 @@ overrides:
   # (21 high, 1 moderate).
   # Verified 2026-12-11: unchanged — no new tar advisory since 2026-12-07, 7.5.24 still the newest 7.x. Still INERT: with
   # the block no tar 7 is in the tree; without it node-pre-gyp gets tar 7.5.24 and `pnpm audit` reports 22 tar advisories.
+  # Verified 2026-12-13: unchanged — no new tar advisory since 2026-12-07, 7.5.24 still the newest 7.x. Still INERT: with
+  # the block no tar 7 is in the tree; without it node-pre-gyp gets tar 7.5.24 and `pnpm audit` reports 22 tar advisories.
   'tar@<7.5.24': '7.5.24'
   # 2026-12-02: 19 tar advisories since 2026-12-01T19:27Z (the last two 2026-12-02T18:33Z; e.g. GHSA-7c32-79xj-j3jp,
   # GHSA-25mm-r35j-6hgm), fixed only in 8.x (one from 8.0.2), no 7.x backport; `pnpm audit` failed on tar 7.5.24.
@@ -348,6 +361,10 @@ overrides:
   # loads no tar module, 8.1.7 keeps the CommonJS entry and exports `create` and `extract`. @mapbox/node-pre-gyp 2.0.3 is
   # still the newest and requests tar `^7.4.0`; a fresh resolve without the block gives tar 7.5.24 with 22 advisories
   # (21 high, 1 moderate), so the entry is LOAD-BEARING.
+  # Verified 2026-12-13: no new tar advisory since 2026-12-07. Target HELD at 8.1.7: 8.1.8 (2026-12-12T18:01Z) was younger
+  # than 24h on this run; raise it to the newest tar 8 on the next run. @mapbox/node-pre-gyp 2.0.3 is still the newest and
+  # requests tar `^7.4.0`; a fresh resolve without the block gives tar 7.5.24 with 22 advisories (21 high, 1 moderate), so
+  # the entry stays LOAD-BEARING.
   '@mapbox/node-pre-gyp>tar@<8.0.2': '8.1.7'
   # shell-quote — two advisories in one line, both via nuxt > @nuxt/devtools > launch-editor
   # (requests ^1.8.4, which intersects the key, so the target is a PIN, not a floor):
@@ -400,6 +417,8 @@ overrides:
   # the latent guard.
   # Verified 2026-12-11: still INERT — the same findings (no shell-quote in fresh resolves with or without the block, no
   # new advisory, 1.12.0 newest, launch-editor 2.14.2 latest with `^1.10.0`). Kept as the latent guard.
+  # Verified 2026-12-13: still INERT — the same findings (no shell-quote in fresh resolves with or without the block, no
+  # new advisory, 1.12.0 newest, launch-editor 2.14.2 latest with `^1.10.0`). Kept as the latent guard.
   'shell-quote@<1.11.0': '1.12.0'
   # svgo — the removeScripts plugin left executable content intact: some scripts
   # (GHSA-2p49-hgcm-8545, patched 4.0.2), links smuggled through namespace and control-character
@@ -429,6 +448,8 @@ overrides:
   # fresh resolves with and without the block both yield 4.1.0, still latent.
   # Verified 2026-12-11: unchanged — no new svgo advisory, 4.1.0 still the newest 4.x, mkdist 2.4.1 still the newest;
   # fresh resolves with and without the block both yield 4.1.0, still latent.
+  # Verified 2026-12-13: unchanged — no new svgo advisory, 4.1.0 still the newest 4.x, mkdist 2.4.1 still the newest;
+  # fresh resolves with and without the block both yield 4.1.0, still latent.
   'svgo@>=4.0.0 <4.1.0': '4.1.0'
   # css-what — three MODERATE advisories in its selector parser (GHSA-4x64-245j-54h4,
   # GHSA-2xp8-p559-r942, GHSA-9j36-46c5-8qff), each fixed only in 8.1.0 (2026-12-02); no 7.x
@@ -447,6 +468,9 @@ overrides:
   # is still the newest release, svgo 4.1.0 still `latest`. Fresh resolves: with the block one css-what 8.1.0,
   # audit clean; without it css-what 7.0.0 returns and `pnpm audit` reports all three advisories, so the entry
   # is LOAD-BEARING. svgo 4.1.0 on 8.1.0 still inlines a `g > rect[fill=red]:first-child + circle` rule.
+  # Verified 2026-12-13: still needed. No new css-what advisory, 8.1.0 is still the newest release, svgo 4.1.0 (`latest`)
+  # still requests `^7.0.0`. Fresh resolves: with the block one css-what 8.1.0, audit clean; without it css-what 7.0.0
+  # returns and `pnpm audit` reports all three advisories, so the entry stays LOAD-BEARING.
   'css-what@<8.1.0': '8.1.0'
   # postcss — arbitrary .map file disclosure through an attacker-controlled sourceMappingURL:
   # GHSA-6g55-p6wh-862q (HIGH, patched 8.5.12), GHSA-r28c-9q8g-f849 (HIGH, path traversal in
@@ -515,7 +539,11 @@ overrides:
   # Verified 2026-12-11: no new postcss advisory. Target HELD at 8.5.34: 8.5.35 (2026-12-11T16:43Z) was younger than 24h
   # on this run, and fresh resolves with and without the block both yield one 8.5.34 copy, so no lock today. Raise it to
   # the newest 8.x on the next run, once the free resolve takes it.
-  'postcss@<8.5.23': '8.5.34'
+  # Raised 2026-12-13: target 8.5.34 -> 8.5.35 (2026-12-11T16:43Z, the newest 8.x, past the 24h gate, no advisory
+  # attached), key unchanged — no new postcss advisory since GHSA-fxqj-rqcc-2cmp. 8.5.34 would have split postcss:
+  # autoprefixer's peer (inside the key) pinned, the free resolve on 8.5.35 (measured: before the dependency refresh the
+  # tree carried 8.5.34 next to 8.5.35). Fresh resolves with and without the block both yield one 8.5.35 copy.
+  'postcss@<8.5.23': '8.5.35'
   # nanoid 3.x — GHSA-2v37-7h3g-55p8 (HIGH, custom generators loop indefinitely when size is 0,
   # patched 3.3.18), GHSA-28wg-ghj8-5hjv (HIGH, non-secure generators loop with a negative size,
   # patched 3.3.16) and GHSA-xwg4-73v4-xw9w (HIGH, integer overflow, patched 3.3.12). Only the
@@ -553,6 +581,8 @@ overrides:
   # `^3.3.20`); fresh resolves with and without the block both yield 3.3.20, still latent.
   # Verified 2026-12-11: unchanged — no new nanoid advisory, 3.3.20 still the newest 3.x; fresh resolves with and without
   # the block both yield 3.3.20, still latent.
+  # Verified 2026-12-13: unchanged — no new nanoid advisory, 3.3.20 still the newest 3.x (postcss 8.5.35 requests
+  # `^3.3.20`); fresh resolves with and without the block both yield 3.3.20, still latent.
   'nanoid@<3.3.18': '3.3.20'
   # esbuild — the dev server accepts requests from any origin on Windows, letting a malicious
   # page read arbitrary files through it (GHSA-g7r4-m6w7-qqqr, patched >=0.28.1). Entered this
@@ -613,6 +643,8 @@ overrides:
   # Verified 2026-12-09 (@nuxt/fonts 1.2.2 > fontless 1.4.0): still INERT — the same esbuild set (0.25.12, 0.28.2) with and
   # without the block, no new esbuild advisory, 0.28.2 still the newest 0.28.x.
   # Verified 2026-12-11 (@nuxt/ui 4.13.2, fontless 1.4.1): still INERT — the same esbuild set (0.25.12, 0.28.2) with and
+  # without the block, no new esbuild advisory, 0.28.2 still the newest 0.28.x.
+  # Verified 2026-12-13 (@nuxt/fonts 1.2.2 > fontless 1.4.1): still INERT — the same esbuild set (0.25.12, 0.28.2) with and
   # without the block, no new esbuild advisory, 0.28.2 still the newest 0.28.x.
   'fontless>esbuild': '0.28.2'
   # @tiptap/core — mergeAttributes() promotes an own `__proto__` key into inherited,
@@ -711,6 +743,8 @@ overrides:
   # new targets and without the block both put the whole family (38 packages) on one 3.35.2 copy.
   # Verified 2026-12-11 (@nuxt/ui 4.13.2, still `^3.33.0`): unchanged — no new @tiptap/core or @tiptap/pm advisory, 3.35.2
   # still the newest 3.x for both; fresh resolves with and without the block both put the whole family on one 3.35.2 copy.
+  # Verified 2026-12-13 (@nuxt/ui 4.13.2, still `^3.33.0`): unchanged — no new @tiptap/core or @tiptap/pm advisory, 3.35.2
+  # still the newest 3.x for both; fresh resolves with and without the block both put the whole family on one 3.35.2 copy.
   '@tiptap/core@<3.30.5': '3.35.2'
   '@tiptap/pm@<3.30.5': '3.35.2'
   # `simple-git@<4.0.1` -> 4.0.2 (two critical, two high advisories in the 3.x line) was removed on
@@ -753,6 +787,8 @@ overrides:
   # without the block both yield one 1.3.0 copy.
   # Verified 2026-12-11: unchanged — no new source-map-js advisory, 1.3.0 still the newest 1.x; fresh resolves with and
   # without the block both yield one 1.3.0 copy.
+  # Verified 2026-12-13: unchanged — no new source-map-js advisory, 1.3.0 still the newest 1.x (postcss 8.5.35 requests
+  # `^1.3.0`); fresh resolves with and without the block both yield one 1.3.0 copy.
   'source-map-js@>=1.0.0 <1.2.2': '1.3.0'
   # ws 8 — two HIGH advisories, both ws >=8.0.0 <8.23.2, patched 8.23.2 (2026-12-09T20:45Z): GHSA-rx28-c24h-x234 (an
   # incomplete message sent in fragments keeps a large backing buffer alive per fragment, memory exhaustion) and
@@ -764,6 +800,9 @@ overrides:
   # with and without the block both yield one 8.23.2 (LATENT today). The range also intersects the key, so the target is
   # a PIN, not a floor: raise it with every new 8.x, or it turns into a downgrade lock. No other ws major is in this tree.
   # The same key and target as nest-server 12.15.5. Delete the entry once happy-dom requests ws `^8.23.2` itself.
+  # Verified 2026-12-13: unchanged — both advisories are still repository advisories only (the global database answers 404
+  # for both ids), 8.23.2 is still the newest 8.x, happy-dom 21.0.4 (newest) still requests `^8.21.0`; fresh resolves with
+  # and without the block both yield one 8.23.2, still LATENT.
   'ws@>=8.0.0 <8.23.2': '8.23.2'
 
 # No `minimumReleaseAge` is set in this repo, so pnpm 11's built-in 24h default applies in LOOSE
@@ -832,5 +871,8 @@ peerDependencyRules:
     # still the newest and still `^0.1.1`.
     #
     # Verified 2026-12-11: unchanged — 0.3.6 still the newest 0.3.x and the version fresh resolves pick, mkdist 2.4.1
+    # still the newest and still `^0.1.1`.
+    #
+    # Verified 2026-12-13: unchanged — 0.3.6 still the newest 0.3.x and the version fresh resolves pick, mkdist 2.4.1
     # still the newest and still `^0.1.1`.
     'mkdist>vue-sfc-transformer': '0.3.6'

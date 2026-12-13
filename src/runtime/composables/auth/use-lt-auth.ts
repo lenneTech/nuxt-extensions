@@ -229,6 +229,9 @@ export function useLtAuth(): UseLtAuthReturn {
   // SSR-safe shared features state (useState is isolated per request on server, shared on client)
   const features = useState<Record<string, boolean | number | string[]>>('lt-auth-features', () => ({}));
   const featuresFetched = useState<boolean>('lt-auth-features-fetched', () => false);
+  // Whether `features` holds an answer of the API (`featuresFetched` is also set while the first
+  // request is on its way, and is reset when it fails, so the next `useLtAuth()` call asks again)
+  const featuresAnswered = useState<boolean>('lt-auth-features-answered', () => false);
 
   // What `useLtTenant()` keeps (only with `ltExtensions.tenant`), for `signOut()` to forget.
   // Taken here, while the Nuxt context exists: `signOut()` runs after an `await`.
@@ -646,20 +649,35 @@ export function useLtAuth(): UseLtAuthReturn {
    * Automatically called once on first useLtAuth() usage (client-side only).
    */
   async function fetchFeatures(): Promise<Record<string, boolean | number | string[]>> {
+    const epoch = getLtSignOutEpoch();
     try {
       const apiBase = getLtApiBase();
       const request = $fetch<Record<string, boolean | number | string[]>>(`${apiBase}/features`);
       // Only `jwt: true` opens JWT mode (noteLtJwtServedBy); `jwt: false` also ends it below
       noteLtJwtServedBy(request);
       const result = await request;
-      if (result) {
-        features.value = result;
-        featuresFetched.value = true;
-        warnLtAdminPluginUnserved(result);
+      // Only an object is an answer (as noteLtJwtServedBy and ng-base): a 200 with an HTML page (a
+      // wrong API URL, a proxy) is handled as a failed request below
+      if (result === null || typeof result !== 'object' || Array.isArray(result)) {
+        throw new Error('GET /features answered no object');
+      }
+      features.value = result;
+      featuresFetched.value = true;
+      featuresAnswered.value = true;
+      warnLtAdminPluginUnserved(result);
+      // An answer that arrives after a sign-out writes no auth state: this instance's cookie refs
+      // may still hold the user who just signed out (see getLtSignOutEpoch())
+      if (getLtSignOutEpoch() === epoch) {
         leaveJwtModeWhenUnserved(result);
       }
       return features.value;
     } catch {
+      // No answer: the next useLtAuth() call asks again. Kept `true`, the empty features of the
+      // failed request counted as an answer in that tab, and an API reporting `jwt: true` was asked
+      // for no JWT until a reload (4.1.0).
+      if (!featuresAnswered.value) {
+        featuresFetched.value = false;
+      }
       return features.value;
     }
   }
@@ -1115,7 +1133,8 @@ export function useLtAuth(): UseLtAuthReturn {
     if (!featuresFetched.value) {
       featuresFetched.value = true; // Set immediately to prevent duplicate fetches
       void fetchFeatures();
-    } else {
+    } else if (featuresAnswered.value) {
+      // Only an answer counts: while the first request is on its way, `features` is still empty
       noteLtJwtServedByPayload(features.value);
       leaveJwtModeWhenUnserved(features.value);
     }

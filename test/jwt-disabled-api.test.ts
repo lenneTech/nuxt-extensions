@@ -24,7 +24,7 @@ import {
   setLtJwtToken,
 } from '../src/runtime/lib/auth-state';
 import { clearAllCookies, readCookieValue } from './stubs/cookies';
-import { resetStubReactiveStores, resetStubRuntimeConfig, setStubRuntimeConfig, useCookie } from './stubs/imports';
+import { resetStubReactiveStores, resetStubRuntimeConfig, setStubCookieRefsPerCall, setStubRuntimeConfig, useCookie } from './stubs/imports';
 import { resetTestRenderScope, setTestRenderScope } from './stubs/render-scope';
 
 const API = 'https://api.example.com';
@@ -344,6 +344,66 @@ describe('a JWT stored before the API switched JWTs off (jwt: false)', () => {
 
     expect(lt.jwtToken.value).toBe(JWT);
     expect(lt.authMode.value).toBe('jwt');
+  });
+  it('is not put back for a user who signed out while the features answer was on its way', async () => {
+    // Nuxt gives every useCookie() call its own ref and brings the others up to date a task later
+    setStubCookieRefsPerCall(true);
+    setLtJwtToken(JWT);
+    document.cookie = `lt-auth-state=${encodeURIComponent(JSON.stringify({ authMode: 'jwt', user: USER }))}; path=/`;
+    let answer!: (features: unknown) => void;
+    features(() => new Promise((resolve) => (answer = resolve)));
+
+    await auth(); // the app start: asks /features
+    const other = await auth(); // the sign-out button's instance
+    await other.signOut();
+    answer({ jwt: false });
+    await settle();
+
+    expect(readCookieValue('lt-auth-state') ?? '').not.toContain('user-1');
+  });
+});
+
+describe('a features request that failed at app start', () => {
+  it('is asked again by the next useLtAuth() call, and an answer jwt: true then opens JWT renewal', async () => {
+    featuresSpy.mockRejectedValueOnce(new Error('502 during a deploy')).mockResolvedValue({ jwt: true });
+    await auth();
+    await settle();
+
+    await auth(); // a page or middleware after the failure
+    await settle();
+
+    expect(featuresSpy).toHaveBeenCalledTimes(2);
+    expect(await requestLtJwt()).toBe(JWT);
+    expect(tokenRequests()).toHaveLength(1);
+  });
+
+  it('counts a 200 that is no object (an HTML page from a wrong API URL or a proxy) as failed', async () => {
+    featuresSpy.mockResolvedValueOnce('<!doctype html><title>App</title>').mockResolvedValue({ jwt: true });
+    const lt = await auth();
+    await settle();
+
+    expect(lt.features.value).toEqual({});
+    await auth(); // a page or middleware after it: asks again
+    await settle();
+
+    expect(featuresSpy).toHaveBeenCalledTimes(2);
+    expect(lt.features.value).toEqual({ jwt: true });
+  });
+
+  it('is not taken for an answer: the JWT request asks /features itself', async () => {
+    featuresSpy.mockRejectedValue(new Error('502 during a deploy'));
+    await auth();
+    await settle();
+    await auth();
+    await settle();
+    // /features answers again; the $fetch of the composable is still failing in this test
+    fetchSpy.mockImplementation(async (input: RequestInfo | URL) => {
+      const path = new URL(String(input)).pathname;
+      if (path === '/iam/features') return json(200, { jwt: true });
+      return path === '/iam/token' ? json(200, { token: JWT }) : json(401, {});
+    });
+
+    expect(await requestLtJwt()).toBe(JWT);
   });
 });
 

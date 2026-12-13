@@ -10,11 +10,11 @@ import { pathToFileURL } from 'node:url';
 
 import { SECURITY_TXT_DEFAULT_CONTACT, SECURITY_TXT_DEFAULT_LANGUAGES, SECURITY_TXT_DEFAULT_VALID_DAYS, SECURITY_TXT_PATH } from './runtime/server/lib/security-txt';
 import { resolveLtTenantOptions } from './runtime/lib/tenant-options';
-import type { LtExtensionsModuleOptions } from './runtime/types';
+import type { LtExtensionsModuleOptions, LtExtensionsPublicRuntimeConfig } from './runtime/types';
 
 // Module meta
 export const name = '@lenne.tech/nuxt-extensions';
-export const version = '4.1.0';
+export const version = '4.1.1';
 export const configKey = 'ltExtensions';
 
 // Default cookie names — re-exported from auth-state so consumers can read
@@ -189,8 +189,13 @@ export default defineNuxtModule<LtExtensionsModuleOptions>({
       (rc.public as any).cookiePrefix = '';
     }
 
-    // Add runtime config
-    nuxt.options.runtimeConfig.public.ltExtensions = {
+    // Add runtime config. Typed against this module's own shape and handed over with Object.assign:
+    // in a vendored copy (app/core/module.ts) the cli removes the PublicRuntimeConfig augmentation
+    // (runtime/types/module.ts), so the target is the type Nuxt generates from the values. There
+    // `tenant.roleHierarchy` is `{ member, manager, owner }`, which `Record<string, number>` does not
+    // fit: a direct assignment failed the type check of every vendor-mode project (TS2322, 4.0.9 to
+    // 4.1.0). npm mode never type-checks this file; `test/vendored-core.test.ts` holds the handover.
+    const ltExtensionsRuntimeConfig: LtExtensionsPublicRuntimeConfig['ltExtensions'] = {
       ai: {
         basePath: resolvedOptions.ai?.basePath || '/ai',
         enabled: resolvedOptions.ai?.enabled ?? true,
@@ -241,6 +246,7 @@ export default defineNuxtModule<LtExtensionsModuleOptions>({
         resolveAgainstApi: resolvedOptions.tus?.resolveAgainstApi ?? true,
       },
     };
+    Object.assign(nuxt.options.runtimeConfig.public, { ltExtensions: ltExtensionsRuntimeConfig });
 
     // Add explicit imports to avoid duplicates
     addImports([

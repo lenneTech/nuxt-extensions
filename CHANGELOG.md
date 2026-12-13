@@ -6,6 +6,36 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 the scheme in the README section "Versioning": MAJOR is the Nuxt major, MINOR is a change you have
 to act on when you update, PATCH is a fix or addition you can take as it is.
 
+## [4.1.1] - 2026-12-13
+
+Nothing to do when you update. Fixes for the JWT opt-in of 4.1.0, the type check of vendor-mode
+projects, and dependency maintenance.
+
+### Fixed
+
+- **A failed `/features` request at app start no longer stops JWT renewal for the tab.** In 4.1.0 the
+  next `useLtAuth()` call took the empty features of the failed request as an answer, so an API that
+  reports `jwt: true` was asked for no JWT until a reload, and requests failed with 401 once the JWT
+  expired. Only an answer counts now, and the next `useLtAuth()` call asks again. A 200 whose body is
+  no object (an HTML page from a wrong API URL or a proxy) counts as a failed request too.
+- **A `jwt: false` answer that arrives after a sign-out no longer signs the user back in on screen.**
+  It could write the signed-out user's name and e-mail back into `lt-auth-state`.
+- **JWT mode on an API that answered `/features` without `jwt: true` goes on on the session cookie.**
+  In 4.1.0 such an app kept sending its expired JWT, every request failed with 401, and the user stayed
+  signed in by name until they signed in again. At the next 401 the interceptor now checks the session
+  with the cookie alone and, when it is alive, deletes the JWT and switches to cookie mode. It never
+  does this while the API reports `jwt: true` or before it answered: there nest-server also accepts the
+  JWT cookie as the credential, and with `cookies: false` a short `/token` failure would have signed a
+  live user out.
+- **Vendor-mode projects pass `typecheck` again.** Since 4.0.9 the vendored `app/core/module.ts`
+  failed with TS2322 on `tenant.roleHierarchy`; npm mode was not affected.
+
+### Changed
+
+- Development dependencies: pnpm 11.29.1 (a security release of pnpm), nuxt 4.7.1 in the playground,
+  the lockfile refreshed within its ranges, and the postcss override raised to 8.5.35. better-auth
+  stays 1.7.29, the version nest-server uses. The runtime dependency and the peer ranges are unchanged.
+
 ## [4.1.0] - 2026-12-11
 
 Most projects do nothing. The app now uses a JWT only when the API reports `jwt: true` in
