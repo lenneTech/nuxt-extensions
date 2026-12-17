@@ -6,6 +6,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 the scheme in the README section "Versioning": MAJOR is the Nuxt major, MINOR is a change you have
 to act on when you update, PATCH is a fix or addition you can take as it is.
 
+## [4.1.2] - 2026-12-17
+
+Nothing to do when you update. A fix for uploading the same file twice, and dependency maintenance.
+
+### Fixed
+
+- **Uploading a file that was already uploaded no longer starts with a 404.** tus-js-client keeps the
+  resume entry of a finished upload in localStorage by default, so `useLtTusUpload()` tried to resume
+  the same file against that upload, which nest-server deletes once it is complete: `HEAD /tus/<id>`
+  answered 404 (an error in the console and a wasted request) before a new upload started. The entry
+  is now removed when an upload finishes (`removeFingerprintOnSuccess`), as ng-base does. A paused or
+  interrupted upload still resumes. Entries an older version left behind are cleared after their
+  first 404, as before.
+
+### Changed
+
+- Development dependencies: better-auth and @better-auth/passkey 1.7.30 (the version nest-server
+  tests), @nuxt/ui 4.13.3, vue-tsc 3.4.2, oxlint 1.98.0, oxfmt 0.83.0; the overrides in the build and
+  test tooling raised (brace-expansion 5.1.5, minimatch 11.0.13, tar 8.1.9, ws 8.23.3). The runtime
+  dependency and the peer ranges are unchanged.
+
 ## [4.1.1] - 2026-12-13
 
 Nothing to do when you update. Fixes for the JWT opt-in of 4.1.0, the type check of vendor-mode

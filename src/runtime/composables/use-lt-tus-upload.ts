@@ -244,6 +244,10 @@ export function useLtTusUpload(defaultOptions: LtUploadOptions = {}): UseLtTusUp
         options.onSuccess?.(uploadItems.value.get(item.id)!);
       },
 
+      // tus-js-client keeps the fingerprint of a finished upload by default, so the same file again
+      // was resumed against an upload nest-server had cleaned up: HEAD /tus/<id> 404 before a new
+      // upload started. An aborted upload still resumes; ng-base sets this too.
+      removeFingerprintOnSuccess: true,
       retryDelays: options.retryDelays || defaultConfig.retryDelays,
     });
   }

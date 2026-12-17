@@ -145,8 +145,12 @@ overrides:
   # Verified 2026-12-13 (pnpm 11.29.1): unchanged — no new brace-expansion advisory, 2.1.8 / 5.1.4 still the newest in their
   # majors; minimatch 11.0.12 requests `^5.0.12`, and fresh resolves with and without the block both pick one 5.1.4, no 2.x
   # copy. Still latent.
+  # Raised 2026-12-17: 5.x target 5.1.4 -> 5.1.5 (2026-12-16T10:23Z, the newest 5.x past the 24h gate, no advisory
+  # attached; 5.1.6 of 2026-12-17T09:29Z was younger, raise to it on the next run), keys and the 2.x target unchanged (2.1.8
+  # is still the newest 2.x) — no new brace-expansion advisory. minimatch 11.0.13 requests `^5.0.12`, outside the key, and the
+  # free resolve under the gate takes 5.1.5, so a 5.1.4 target would have split a parent requesting into the window from it.
   'brace-expansion@>=2.0.0 <2.1.7': '2.1.8'
-  'brace-expansion@>=5.0.0 <5.0.12': '5.1.4'
+  'brace-expansion@>=5.0.0 <5.0.12': '5.1.5'
   # `minimatch@>=5.0.0 <10.2.6` -> 10.2.6 was removed on 2026-10-24. It existed because only
   # brace-expansion 5.x carried the fix for GHSA-mh99-v99m-4gvg, so every minimatch 5.x/9.x
   # consumer was lifted ACROSS majors onto minimatch 10. The advisory now lists a 2.x fix
@@ -291,9 +295,17 @@ overrides:
   # minimatch 11.0.12, audit clean; without it readdir-glob takes minimatch 10.2.6 again and `pnpm audit` reports
   # GHSA-g3hv-75wg-m249 and GHSA-c859-jr93-m5j4, so the minimatch entry stays LOAD-BEARING. Both glob entries still LATENT
   # (@vercel/nft 1.11.22 requests `^14.0.7`; archiver-utils is not in the tree).
+  #
+  # Raised 2026-12-17: minimatch target 11.0.12 -> 11.0.13 (2026-12-12T22:12Z, the newest 11.x past the 24h gate, no advisory
+  # attached, the same dependencies as 11.0.12; 11.0.14 and 11.0.15 of 2026-12-17T17Z were younger, raise to the newest 11.x
+  # on the next run), as the 2026-12-13 run asked; keys unchanged — no new glob or minimatch advisory since 2026-12-05. glob
+  # 14.0.9 (still the newest 14.x) requests minimatch `^11.0.8` and the free resolve takes 11.0.13, so 11.0.12 would have held
+  # readdir-glob on a second copy. archiver 8.0.0 (latest) > readdir-glob 3.0.0 (minimatch `^10.2.2`) unchanged, so the
+  # minimatch entry stays LOAD-BEARING; both glob entries still LATENT (@vercel/nft 1.11.23 requests `^14.0.7`;
+  # archiver-utils is not in the tree).
   '@vercel/nft>glob@<14.0.6': '14.0.9'
   'archiver-utils>glob@<14.0.6': '14.0.9'
-  'readdir-glob>minimatch@<11.0.10': '11.0.12'
+  'readdir-glob>minimatch@<11.0.10': '11.0.13'
   # tar — five advisories in one line (GHSA-23hp-3jrh-7fpw critical: decompression/parse DoS via
   # unlimited input; GHSA-8x88-c5mf-7j5w, GHSA-w8wr-v893-vjvp, GHSA-gvwx-54wh-qm9j,
   # GHSA-r292-9mhp-454m). The highest patch floor across them is 7.5.21.
@@ -365,7 +377,11 @@ overrides:
   # than 24h on this run; raise it to the newest tar 8 on the next run. @mapbox/node-pre-gyp 2.0.3 is still the newest and
   # requests tar `^7.4.0`; a fresh resolve without the block gives tar 7.5.24 with 22 advisories (21 high, 1 moderate), so
   # the entry stays LOAD-BEARING.
-  '@mapbox/node-pre-gyp>tar@<8.0.2': '8.1.7'
+  # Raised 2026-12-17: target 8.1.7 -> 8.1.9 (2026-12-15T17:45Z, the newest tar 8, past the 24h gate), as the 2026-12-13 run
+  # asked; key unchanged. No new tar advisory since 2026-12-07; none covers any 8.x from 8.0.2 on. 8.1.9 still has no
+  # dependencies and keeps the CommonJS entry (`require` in its exports map). @mapbox/node-pre-gyp 2.0.3 is still the newest
+  # and requests tar `^7.4.0`, so the entry stays LOAD-BEARING.
+  '@mapbox/node-pre-gyp>tar@<8.0.2': '8.1.9'
   # shell-quote — two advisories in one line, both via nuxt > @nuxt/devtools > launch-editor
   # (requests ^1.8.4, which intersects the key, so the target is a PIN, not a floor):
   #   - GHSA-395f-4hp3-45gv (high, CWE-407) — quadratic-complexity DoS in parse(), patched 1.9.0
@@ -803,7 +819,11 @@ overrides:
   # Verified 2026-12-13: unchanged — both advisories are still repository advisories only (the global database answers 404
   # for both ids), 8.23.2 is still the newest 8.x, happy-dom 21.0.4 (newest) still requests `^8.21.0`; fresh resolves with
   # and without the block both yield one 8.23.2, still LATENT.
-  'ws@>=8.0.0 <8.23.2': '8.23.2'
+  # Raised 2026-12-17: target 8.23.2 -> 8.23.3 (2026-12-16T10:50Z, the newest 8.x, past the 24h gate, no advisory attached),
+  # key unchanged. Both advisories are still repository advisories only (the global database answers 404 for both ids), no
+  # new ws advisory. happy-dom 21.0.4 (newest) still requests `^8.21.0`, which intersects the key, so 8.23.2 would have held
+  # the tree below the free resolve.
+  'ws@>=8.0.0 <8.23.2': '8.23.3'
 
 # No `minimumReleaseAge` is set in this repo, so pnpm 11's built-in 24h default applies in LOOSE
 # mode: an immature pick is not blocked — pnpm appends it to a `minimumReleaseAgeExclude` list and
@@ -875,4 +895,7 @@ peerDependencyRules:
     #
     # Verified 2026-12-13: unchanged — 0.3.6 still the newest 0.3.x and the version fresh resolves pick, mkdist 2.4.1
     # still the newest and still `^0.1.1`.
-    'mkdist>vue-sfc-transformer': '0.3.6'
+    #
+    # 2026-12-17: 0.3.6 -> 0.3.7 (2026-12-14T17:10Z, the newest 0.3.x): the in-range refresh and a fresh resolve both move
+    # the tree there (module-builder 1.0.4 `^0.3.1`), while mkdist 2.4.1, still the newest, keeps `^0.1.1`.
+    'mkdist>vue-sfc-transformer': '0.3.7'

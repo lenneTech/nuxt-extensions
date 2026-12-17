@@ -1,4 +1,10 @@
 {
   "$comment": "Versions this repository may be ahead of nuxt-base-template on, each until the nuxt-base-starter release that brings the template along. Entry: \"<package>\": { \"to\": \"<this repository's version>\", \"templateFollowsIn\": \"<starter version>\", \"reason\": \"...\" }. Read by scripts/check-template-pins.mjs; an entry whose release came without the version, or that is no longer needed, fails check. See CLAUDE.md.",
-  "pending": {}
+  "pending": {
+    "vue-tsc": {
+      "to": "3.4.2",
+      "templateFollowsIn": "4.1.2",
+      "reason": "Patch release (2026-12-16) taken in the 4.1.2 dependency maintenance; the template is on 3.4.1. nuxt-base-starter 4.1.2 raises the template, whose check runs its type check with it."
+    }
+  }
 }

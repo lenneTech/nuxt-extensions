@@ -7,7 +7,7 @@ import { useLtTusUpload } from '../src/runtime/composables/use-lt-tus-upload';
 /**
  * `useLtTusUpload(options)` — what the composable hands to tus-js-client, and what it reads back.
  *
- * Three defects this pins:
+ * Four defects this pins:
  *
  * 1. The options were spread over the defaults as they came, so a key that was present but
  *    `undefined` erased its default. That is exactly what a component forwards for an unset prop —
@@ -25,6 +25,11 @@ import { useLtTusUpload } from '../src/runtime/composables/use-lt-tus-upload';
  *    segment as the file id, but that is the TUS upload id, so every file link built from it was a
  *    404. nest-server (11.42.13+) names the stored file in the `X-File-Id` header of the response
  *    that completes the upload; it is exposed as `fileId`.
+ *
+ * 4. tus-js-client keeps an upload's fingerprint in localStorage after it finished (its default).
+ *    The same file uploaded again was resumed against that finished upload, which nest-server has
+ *    cleaned up: `HEAD /tus/<id>` answered 404 (a console error and a wasted request) before a new
+ *    upload started (found in a project's team import, Dec 2026). ng-base sets the option too.
  */
 
 interface FakeResponse {
@@ -37,6 +42,7 @@ interface CreatedUpload {
     endpoint?: string;
     onAfterResponse?: (req: unknown, res: FakeResponse) => Promise<void> | void;
     onSuccess?: (payload?: { lastResponse: FakeResponse }) => void;
+    removeFingerprintOnSuccess?: boolean;
   };
   started: boolean;
 }
@@ -195,6 +201,16 @@ describe('useLtTusUpload endpoint resolution', () => {
     expect(await endpointFor({ endpoint: '/tus' })).toBe('/tus');
     expect(warnSpy).toHaveBeenCalledTimes(1);
     expect(String(warnSpy.mock.calls[0]?.[0])).toContain('NUXT_PUBLIC_API_URL');
+  });
+});
+
+describe('useLtTusUpload resume', () => {
+  it('drops the fingerprint of a finished upload, so the same file is not resumed against it', async () => {
+    const { addFiles } = useLtTusUpload({ autoStart: false });
+    await addFiles(new File(['a'], 'a.txt'));
+
+    // An aborted upload still resumes: tus-js-client removes the fingerprint only on success
+    expect(created[0]?.options.removeFingerprintOnSuccess).toBe(true);
   });
 });
 
