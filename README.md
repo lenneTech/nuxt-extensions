@@ -538,14 +538,14 @@ async function handlePasskeyLogin() {
 
 #### Two-factor sign-in, and what `lt-jwt-token` may hold
 
-Finish a sign-in that stopped at the second factor with `useLtAuth().twoFactor.verifyTotp()` or
-`verifyBackupCode()`. They put the user into the auth state on the cookie session and fetch the
+Finish a sign-in that stopped at the second factor with `useLtAuth().twoFactor.verifyTotp()`,
+`verifyOtp()` (the code by e-mail, below) or `verifyBackupCode()`. They put the user into the auth state on the cookie session and fetch the
 JWT from `/iam/token`. When the answer already carries a JWT, they take it as it is, with no
 `/iam/token` request. nest-server sends one where the body may carry a token (`cookies: false`,
 or `exposeTokenInBody`): the JWT of the session that is valid after the answer.
 
 - **Never store the `token` of a 2FA or passkey answer yourself.** Better-Auth answers
-  `verify-totp` and `verify-backup-code` with `{ token, user }`, and `passkey/verify-authentication`
+  `verify-totp`, `verify-otp` and `verify-backup-code` with `{ token, user }`, and `passkey/verify-authentication`
   with `{ session, user }`. That token is its session token, the value the API keeps in the
   httpOnly cookie. Stored as the "JWT", it lands in the readable `lt-jwt-token` cookie, where any
   script on the page can take it for the session's whole lifetime. A JWT in the answer is stored
@@ -588,7 +588,7 @@ or `exposeTokenInBody`): the JWT of the session that is valid after the answer.
   session; the composable returns that answer and stores nothing. Up to 4.0.9 it wrote the user
   into `lt-auth-state` for a session the API had already revoked and asked `/iam/token`, which
   answered 401. Read the flag to send the user to the verification notice.
-- **`useLtAuthClient().twoFactor.verifyTotp()`, `verifyBackupCode()`, `enable()`, `disable()`
+- **`useLtAuthClient().twoFactor.verifyTotp()`, `verifyOtp()`, `verifyBackupCode()`, `enable()`, `disable()`
   and `changePassword()` return no session token.** A JWT in the answer stays, and the client
   stores it in `lt-jwt-token` (since 4.0.5); the auth mode is left as it is. From nest-server
   12.11.0 on, every JWT is bound to its session. Turning 2FA on or off, or changing the password
@@ -597,6 +597,63 @@ or `exposeTokenInBody`): the JWT of the session that is valid after the answer.
   needs nest-server 12.11.1 for that: 12.11.0 answers `two-factor/disable` without the new JWT.
   With `throw: true` the client reads no answer and stores nothing.
 - **`authenticateWithPasskey()` returns no `session`.**
+
+#### Two-factor codes by e-mail (nest-server 12.20.1)
+
+An API with `betterAuth.twoFactor.otp` mails a sign-in code as the second factor, next to (or,
+with `totp: false`, instead of) the authenticator app. It is off unless the API switches it on;
+with it off, nothing here changes, and the authenticator app works as before.
+
+```typescript
+const { signIn, twoFactor, twoFactorMethods } = useLtAuth();
+
+// Settings page: turn it on. The API turns 2FA on at once and answers `{ method: 'otp' }`
+// (nest-server 12.20.1 adds `backupCodes`); the signed-in user is then stored with `twoFactorEnabled: true`.
+await twoFactor.enable({ method: 'otp', password });
+
+// Login page: a sign-in that waits for the second factor names the methods this user can use.
+await signIn.email({ email, password }); // → twoFactorMethods.value: ['otp'], ['totp'] or both
+
+// 2FA page: offer the e-mail code only when it is listed.
+const offersMailCode = computed(() => twoFactorMethods.value.includes('otp'));
+async function mailCode() {
+  await twoFactor.sendOtp();
+}
+async function submitMailCode(code: string) {
+  // Finishes the sign-in, as verifyTotp does; `trustDevice: true` skips the factor on this device for 30 days
+  const { error } = (await twoFactor.verifyOtp({ code })) as { error?: { code?: string } | null };
+  if (!error) {
+    await navigateTo('/dashboard');
+  }
+}
+```
+
+- **Offer the e-mail code only while `twoFactorMethods` contains `'otp'`.** A user who set up an
+  authenticator app is named `totp` alone, and `sendOtp()` answers `{ status: true }` without
+  mailing anything (unless the API sets `otp.offerToTotpUsers`). The mailbox also receives the
+  password reset, so the API keeps those users on the app.
+- **`twoFactorMethods` is shared state of the tab.** `signIn.email()` sets it; a finished sign-in
+  (second factor, passkey, social), a sign-in that did not wait or failed, a sign-up and
+  `signOut()` empty it. A reload of the 2FA page empties it too.
+  An API before 12.20.1 names no methods and gets `['totp']`. Backup codes are never listed.
+- **Backup codes for the e-mail code come from the API.** Better-Auth (1.7) keeps them with the
+  record the authenticator app writes, and on its own `enable({ method: 'otp' })` writes none.
+  nest-server 12.20.1 writes it and answers `{ method: 'otp', backupCodes }`: show the
+  backup-code dialog when the answer carries them. A user who already has the record (the app set
+  up, or the code turned on before) gets `{ method: 'otp' }` and keeps the codes they have. An
+  account that turned the e-mail code on before 12.20.1 has no codes. Until its next `sendOtp()`
+  creates the record, `verifyBackupCode()` answers `BACKUP_CODES_NOT_ENABLED` and
+  `generateBackupCodes()` `TWO_FACTOR_NOT_ENABLED`; after that, `verifyBackupCode()` answers
+  `INVALID_BACKUP_CODE` until `generateBackupCodes()` has created codes.
+- **`features.value.twoFactorMethods`** (from `/iam/features`) lists what the API offers at all,
+  not what a given user can use.
+- **Limits are the API's:** five tries per code by default (`otp.allowedAttempts`), then
+  `TOO_MANY_ATTEMPTS_REQUEST_NEW_CODE`, which for the e-mail code means "send a new code", not
+  "sign in again". Ten failed second factors in a row lock the account for 15 minutes (nest-server
+  12.20.1 for the e-mail code too; `twoFactor.accountLockout`): `verifyOtp()` then answers 429
+  `ACCOUNT_TEMPORARILY_LOCKED`, and `sendOtp()` mails nothing while still answering
+  `{ status: true }`. Better-Auth also answers `INVALID_CODE` and `OTP_HAS_EXPIRED`; map all of
+  them to your own texts.
 
 #### Sign-in through a social provider
 

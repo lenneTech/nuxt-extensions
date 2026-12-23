@@ -1,7 +1,7 @@
 import { assertType, describe, expectTypeOf, it } from 'vitest';
 
 import type { LtAuthClient } from '../src/runtime/lib/auth-client';
-import type { UseLtAuthReturn } from '../src/runtime/types/auth';
+import type { LtTwoFactorMethod, UseLtAuthReturn } from '../src/runtime/types/auth';
 
 /**
  * The TYPE contract of the auth surface.
@@ -125,6 +125,37 @@ describe('signIn.social takes what Better Auth takes', () => {
   });
 });
 
+describe('two-factor codes by e-mail (nest-server 12.20.1)', () => {
+  it('takes the e-mail code flow on the composable', () => {
+    assertType(auth.twoFactor.sendOtp());
+    assertType(auth.twoFactor.verifyOtp({ code: '123456' }));
+    assertType(auth.twoFactor.verifyOtp({ code: '123456', trustDevice: true }));
+    assertType(auth.twoFactor.enable({ method: 'otp', password: 'secret' }));
+    // The authenticator app, as before
+    assertType(auth.twoFactor.enable({ password: 'secret' }));
+    assertType(auth.twoFactor.enable({ issuer: 'Acme', method: 'totp', password: 'secret' }));
+    expectTypeOf(auth.twoFactorMethods.value).toEqualTypeOf<LtTwoFactorMethod[]>();
+  });
+
+  it('lets a page pick the verify method and call it', () => {
+    // The starter's 2FA page does `const verify = useBackupCode ? verifyBackupCode : verifyTotp`.
+    // With a third, differently typed signature in the union the call no longer compiled.
+    const pick = (method: LtTwoFactorMethod | 'backup') =>
+      method === 'otp' ? auth.twoFactor.verifyOtp : method === 'totp' ? auth.twoFactor.verifyTotp : auth.twoFactor.verifyBackupCode;
+    assertType(pick('otp')({ code: '123456', trustDevice: true }));
+  });
+
+  it('knows only the second factors it can finish', () => {
+    // @ts-expect-error no method for an SMS code: a page must not offer one
+    auth.twoFactor.enable({ method: 'sms', password: 'secret' });
+  });
+
+  it('refuses a stray plaintext credential on enable', () => {
+    // @ts-expect-error `newPassword` is not this method's credential
+    auth.twoFactor.enable({ newPassword: 'plaintext', password: 'secret' });
+  });
+});
+
 /**
  * The auth CLIENT's type surface — the half a runtime test provably cannot guard.
  *
@@ -153,9 +184,8 @@ describe('LtAuthClient promises exactly what it has', () => {
   it('does not declare sub-object methods that are not listed', () => {
     // The ones that survived 1.17.0, because that release removed only the top-level spread.
     expectTypeOf<LtAuthClient['twoFactor']>().not.toHaveProperty('getTotpUri');
-    expectTypeOf<LtAuthClient['twoFactor']>().not.toHaveProperty('sendOtp');
-    expectTypeOf<LtAuthClient['twoFactor']>().not.toHaveProperty('verifyOtp');
-    // `signIn.social` was the fourth; it is passed through since 4.0.3 (asserted below).
+    // `sendOtp` and `verifyOtp` were the next two; they are passed through since nest-server 12.20.1
+    // sends sign-in codes by e-mail (asserted below). `signIn.social` since 4.0.3.
     expectTypeOf<LtAuthClient['signIn']>().not.toHaveProperty('oauth2');
   });
 
@@ -165,6 +195,8 @@ describe('LtAuthClient promises exactly what it has', () => {
     expectTypeOf<LtAuthClient>().toHaveProperty('verifyEmail');
     expectTypeOf<LtAuthClient>().toHaveProperty('getSession');
     expectTypeOf<LtAuthClient['twoFactor']>().toHaveProperty('verifyTotp');
+    expectTypeOf<LtAuthClient['twoFactor']>().toHaveProperty('sendOtp');
+    expectTypeOf<LtAuthClient['twoFactor']>().toHaveProperty('verifyOtp');
     expectTypeOf<LtAuthClient['signIn']>().toHaveProperty('email');
     expectTypeOf<LtAuthClient['signIn']>().toHaveProperty('passkey');
     expectTypeOf<LtAuthClient['signIn']>().toHaveProperty('social');

@@ -438,8 +438,9 @@ export function createLtAuthClient(config: LtAuthClientConfig = {}) {
     // No spread — see `signIn` above. This is the sub-object where it mattered most:
     // `getTotpUri`, `sendOtp` and `verifyOtp` were declared by the type and `undefined` at
     // runtime, and `getTotpUri` is what a project reaches for to render the TOTP QR code.
-    // They are not added here because none has a caller yet; each listed method is a promise
-    // this package then keeps across versions. Ask, and it gets a line.
+    // A method is listed once it has a caller; each listed method is a promise this package
+    // then keeps across versions. `sendOtp` and `verifyOtp` have one since nest-server 12.20.1
+    // sends sign-in codes by e-mail (`betterAuth.twoFactor.otp`); `getTotpUri` has none yet.
     twoFactor: {
       /**
        * Disable 2FA (password is hashed before sending). Better-Auth replaces the session; a JWT
@@ -471,6 +472,20 @@ export function createLtAuthClient(config: LtAuthClientConfig = {}) {
         return (baseClient as any).twoFactor.generateBackupCodes({ ...params, password: hashedPassword }, options);
       },
       /**
+       * Mail a sign-in code to the user whose sign-in waits for the second factor
+       * (`POST <basePath>/two-factor/send-otp`, nest-server >= 12.20.1 with `betterAuth.twoFactor.otp`).
+       * The answer is `{ status: true }`, also when the server mails nothing: a user with an
+       * authenticator app gets no code unless the API sets `otp.offerToTotpUsers`. Offer the e-mail
+       * code only when the sign-in answer names `otp` (`useLtAuth().twoFactorMethods`). Nothing in it
+       * is a credential, so the arguments go through as they are.
+       */
+      sendOtp: (...args: [params?: { trustDevice?: boolean }, options?: any]) => (baseClient as any).twoFactor.sendOtp(...args),
+      /**
+       * Verify the code from the mail (`POST <basePath>/two-factor/verify-otp`, `{ code, trustDevice? }`).
+       * Same answer and same handling as `verifyTotp`.
+       */
+      verifyOtp: async (...args: unknown[]) => storingAnswerJwt(withoutSessionToken(await (baseClient as any).twoFactor.verifyOtp(...args))),
+      /**
        * Verify TOTP code. The session token Better-Auth puts into the answer is removed first,
        * see {@link withoutSessionToken}; a JWT the answer carries is stored, see
        * {@link storingAnswerJwt}.
@@ -487,7 +502,7 @@ export function createLtAuthClient(config: LtAuthClientConfig = {}) {
 /**
  * Removes a session token from a Better-Auth answer before application code sees it.
  *
- * `two-factor/verify-totp` and `verify-backup-code` answer `{ token, user }` with Better-Auth's
+ * `two-factor/verify-totp`, `verify-otp` and `verify-backup-code` answer `{ token, user }` with Better-Auth's
  * opaque session token, the value the API keeps in the httpOnly session cookie; nest-server
  * forwards these routes unchanged. A 2FA page that took that `token` for a JWT wrote it into the
  * readable `lt-jwt-token` cookie, where any script could take it. Without it, the same page signs
@@ -507,8 +522,8 @@ function withoutSessionToken<T>(result: T): T {
  *
  * Where the body may carry a token (`cookies: false`, or `exposeTokenInBody`), nest-server answers
  * `verify-totp`, `verify-backup-code` and `change-password` with the JWT of the session that is
- * valid after the answer, and from 12.11.1 on also `two-factor/disable` and `two-factor/enable`
- * when they replaced the session. Since 12.11.0 every JWT is bound to its session (`sid`), and
+ * valid after the answer, from 12.11.1 on also `two-factor/disable` and `two-factor/enable`
+ * when they replaced the session, and `verify-otp` with the e-mail codes of 12.20.1. Since 12.11.0 every JWT is bound to its session (`sid`), and
  * turning 2FA on or off or changing the password with `revokeOtherSessions` replaces the session:
  * the JWT stored before is refused from then on. The starter turns 2FA on through this client, not through
  * `useLtAuth()`, and its next request in JWT mode would go out with the refused JWT. The auth mode

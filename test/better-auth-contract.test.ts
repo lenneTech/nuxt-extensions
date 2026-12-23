@@ -155,6 +155,67 @@ describe('signIn.social reaches the route nest-server serves', () => {
   });
 });
 
+describe('two-factor codes by e-mail reach the routes nest-server serves (12.20.1)', () => {
+  // Same reason as `signIn.social` above: the dynamic-path proxy turns `sendOtp` / `verifyOtp` into
+  // a path and the two-factor plugin's `pathMethods` into the method. Only the real client shows
+  // what goes out, and a wrong guess would be a 404 on the sign-in page.
+  async function recordRequests(answer: unknown, run: (client: any) => Promise<unknown>) {
+    const requests: { body: unknown; method: string; url: string }[] = [];
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: Request | string | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      const text = await request.clone().text();
+      requests.push({ body: text ? JSON.parse(text) : undefined, method: request.method, url: request.url });
+      return new Response(JSON.stringify(answer), { headers: { 'content-type': 'application/json' }, status: 200 });
+    }) as typeof fetch;
+    try {
+      const { createLtAuthClient } = await import('../src/runtime/lib/auth-client');
+      const client = createLtAuthClient({ baseURL: 'http://localhost:3000', basePath: '/iam', enableAdmin: false, enablePasskey: false, enableTwoFactor: true });
+      return { requests, result: (await run(client)) as { data: any } };
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  }
+
+  it('sendOtp sends POST <basePath>/two-factor/send-otp', async () => {
+    const { requests, result } = await recordRequests({ status: true }, (client) => client.twoFactor.sendOtp());
+
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.method).toBe('POST');
+    expect(new URL(requests[0]!.url).pathname).toBe('/iam/two-factor/send-otp');
+    expect(result.data).toEqual({ status: true });
+  });
+
+  it('verifyOtp sends POST <basePath>/two-factor/verify-otp with code and trustDevice, and drops the session token of the answer', async () => {
+    const { requests, result } = await recordRequests({ token: 'XqvQpZ8R2b1sD4fG6hJ7kL9mN0pQrStU', user: { email: 'someone@test.com', id: 'user-1' } }, (client) =>
+      client.twoFactor.verifyOtp({ code: '123456', trustDevice: true }),
+    );
+
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.method).toBe('POST');
+    expect(new URL(requests[0]!.url).pathname).toBe('/iam/two-factor/verify-otp');
+    expect(requests[0]?.body).toEqual({ code: '123456', trustDevice: true });
+    expect(result.data).toEqual({ user: { email: 'someone@test.com', id: 'user-1' } });
+  });
+
+  it('enable with method otp sends the method and the hashed password', async () => {
+    const { requests } = await recordRequests({ method: 'otp' }, (client) => client.twoFactor.enable({ method: 'otp', password: 'secret' }));
+
+    expect(new URL(requests[0]!.url).pathname).toBe('/iam/two-factor/enable');
+    expect(requests[0]?.body).toMatchObject({ method: 'otp' });
+    expect((requests[0]?.body as { password: string }).password).toMatch(/^[a-f0-9]{64}$/);
+  });
+
+  it('better-auth still takes trustDevice on verify-otp and names twoFactorMethods in its sign-in answer', () => {
+    // The answer shape the methods state reads (`twoFactorMethods`) and the option the type offers
+    // (`trustDevice`), pinned against the shipped plugin.
+    const plugin = readFileSync(resolve(ROOT, 'node_modules/better-auth/dist/plugins/two-factor/index.mjs'), 'utf8');
+    const otp = readFileSync(resolve(ROOT, 'node_modules/better-auth/dist/plugins/two-factor/otp/index.mjs'), 'utf8');
+    expect(plugin).toMatch(/twoFactorRedirect:\s*true,\s*twoFactorMethods/);
+    expect(otp.slice(otp.indexOf('const verifyOTPBodySchema'), otp.indexOf('const send2FaOTPBodySchema'))).toContain('trustDevice');
+  });
+});
+
 describe('peer declaration matches what is imported', () => {
   it('every better-auth package this module imports is declared as a peer', () => {
     const imported = ['better-auth', '@better-auth/passkey'];

@@ -25,7 +25,7 @@ src/
 
 | Composable | Purpose |
 |-----------|---------|
-| `useLtAuth()` | Authentication state, login (password, passkey, social provider), logout, session management, password change + reset |
+| `useLtAuth()` | Authentication state, login (password, passkey, social provider), second factor (authenticator app, code by e-mail), logout, session management, password change + reset |
 | `useLtAuthClient()` | Raw Better Auth client access (`twoFactor.*`, `admin.*`, `passkey`, `signIn.social`) |
 | `useSystemSetup()` | First-admin setup flow: status, HTTP-setup release + setup token (nest-server >= 12.4.0) |
 | `useLtTusUpload()` | TUS resumable file uploads |
@@ -579,6 +579,34 @@ writer of the auth state goes through `toLtStoredAuthState()` in `lib/auth-state
 `undefined`, and an app reads the photo from `GET <basePath>/get-session`. An API that does not need
 the photo sets `disableProfilePhoto: true` on the Microsoft provider. A new writer of the auth state
 uses the same function. `test/auth-state-inline-image.test.ts` emulates the browser's limit.
+
+## Two-Factor Codes by E-Mail (nest-server 12.20.1)
+
+nest-server's `betterAuth.twoFactor.otp` (off unless configured) mails a sign-in code as the second
+factor. The client half: `twoFactor.sendOtp()` / `verifyOtp()` on both clients, and
+`useLtAuth().twoFactorMethods`. Tests: `test/two-factor-otp.test.ts`, the `verifyOtp` cases in
+`test/session-token-guard.test.ts` and `test/auth-client-session-token.test.ts`, and the real
+routes in `test/better-auth-contract.test.ts`.
+
+- **`twoFactorMethods` is what the sign-in answer named for this user, never what the API
+  offers.** A user with an authenticator app is named `totp` alone, and `send-otp` answers
+  `{ status: true }` without mailing anything (the mailbox also receives the password reset, so
+  nest-server keeps those users on the app unless `otp.offerToTotpUsers`). A page that offered the
+  code from `features.twoFactorMethods` would have them wait for a mail that never comes. The
+  features list is only the fallback for a 12.20.1 answer that could not name them; an answer
+  without a list from an older API means `['totp']`.
+- **Shared `useState`, emptied by a finished sign-in (second factor, passkey, social), a sign-in
+  that did not wait, failed or threw, a sign-up and `signOut()`** (as ng-base). Not by `clearUser()`: the 401 interceptor calls it, and a stale cached
+  user must not empty the list on the 2FA page.
+- **`verifyOtp` goes through `storingAnswerJwt(withoutSessionToken(…))` and
+  `completeForwardedSignIn()`, exactly as `verifyTotp`.** Better-Auth answers it with the session
+  token; nest-server's forwarded-route policy turns it into a JWT where the body may carry one.
+- **`verifyOtp`'s type is `verifyTotp`'s, on purpose.** A page picks one of the verify methods
+  and calls the result; TypeScript refuses that call for a union of differing generic signatures
+  (`test/auth-types.test-d.ts`).
+- **`useLtAuth().twoFactor.enable` stores `twoFactorEnabled: true` only on a `{ method: 'otp' }`
+  answer**, behind the sign-out epoch. The authenticator app is on only after `verifyTotp`, so its
+  answer changes nothing, as before.
 
 ## Password Handling: Reset, Change, and Client-Side Hashing
 

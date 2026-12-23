@@ -11,6 +11,7 @@ export type {
   LtPasskeyAuthResult,
   LtPasskeyRegisterResult,
   LtSocialSignInParams,
+  LtTwoFactorMethod,
   LtUser,
   LtUserInput,
   UseLtAuthReturn,

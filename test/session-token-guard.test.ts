@@ -28,7 +28,7 @@ const USER = { email: 'someone@test.com', id: 'user-1', name: 'Someone' };
 const client = {
   signIn: { email: vi.fn() },
   signUp: { email: vi.fn() },
-  twoFactor: { verifyBackupCode: vi.fn(), verifyTotp: vi.fn() },
+  twoFactor: { verifyBackupCode: vi.fn(), verifyOtp: vi.fn(), verifyTotp: vi.fn() },
 };
 
 vi.mock('../src/runtime/composables/use-lt-auth-client', () => ({
@@ -87,7 +87,7 @@ beforeEach(() => {
       })),
     },
   });
-  for (const fn of [client.signIn.email, client.signUp.email, client.twoFactor.verifyTotp, client.twoFactor.verifyBackupCode]) fn.mockReset();
+  for (const fn of [client.signIn.email, client.signUp.email, client.twoFactor.verifyTotp, client.twoFactor.verifyOtp, client.twoFactor.verifyBackupCode]) fn.mockReset();
 });
 
 afterEach(() => {
@@ -101,7 +101,7 @@ async function auth() {
 }
 
 describe('useLtAuth().twoFactor — completing a sign-in at the second factor', () => {
-  it.each(['verifyTotp', 'verifyBackupCode'] as const)('%s keeps the session token out of lt-jwt-token and fetches the JWT from /iam/token', async (method) => {
+  it.each(['verifyTotp', 'verifyOtp', 'verifyBackupCode'] as const)('%s keeps the session token out of lt-jwt-token and fetches the JWT from /iam/token', async (method) => {
     client.twoFactor[method].mockResolvedValue({ data: { token: SESSION_TOKEN, user: USER }, error: null });
     const lt = await auth();
 
@@ -257,6 +257,17 @@ describe('useLtAuth().signIn / signUp — only a JWT from the body', () => {
     expect(lt.user.value?.id).toBe('user-1');
   });
 
+  it('signUp.email leaves no list of an earlier sign-in that waited for a second factor (twoFactorMethods)', async () => {
+    client.signIn.email.mockResolvedValue({ data: { requiresTwoFactor: true, twoFactorMethods: ['otp'] }, error: null });
+    client.signUp.email.mockResolvedValue({ data: { user: USER }, error: null });
+    const lt = await auth();
+    await lt.signIn.email({ email: USER.email, password: 'Secret123!' });
+
+    await lt.signUp.email({ email: USER.email, name: USER.name, password: 'Secret123!' });
+
+    expect(lt.twoFactorMethods.value).toEqual([]);
+  });
+
   it('signIn.email keeps the JWT a server with `cookies: false` puts into the body', async () => {
     client.signIn.email.mockResolvedValue({ data: { token: JWT, user: USER }, error: null });
     const lt = await auth();
@@ -279,6 +290,17 @@ describe('useLtAuth().authenticateWithPasskey — the session in the body stays 
     expect(result.user?.id).toBe('user-1');
     expect(tokenCookie().value).not.toBe(SESSION_TOKEN);
     expect(JSON.stringify(result)).not.toContain(SESSION_TOKEN);
+  });
+
+  it('leaves no list of an abandoned password sign-in behind (twoFactorMethods)', async () => {
+    client.signIn.email.mockResolvedValue({ data: { requiresTwoFactor: true, twoFactorMethods: ['otp'] }, error: null });
+    const lt = await auth();
+    await lt.signIn.email({ email: USER.email, password: 'Secret123!' });
+    expect(lt.twoFactorMethods.value).toEqual(['otp']);
+
+    await lt.authenticateWithPasskey();
+
+    expect(lt.twoFactorMethods.value).toEqual([]);
   });
 
   it('hands the caller no session token when the answer carries a user', async () => {

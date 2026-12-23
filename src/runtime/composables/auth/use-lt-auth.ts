@@ -10,7 +10,17 @@
  * - JWT mode after a sign-in or a 401, only where the API reports `jwt: true`
  */
 
-import type { LtAuthMode, LtAuthState, LtPasskeyAuthResult, LtPasskeyRegisterResult, LtSocialSignInParams, LtUser, LtUserInput, UseLtAuthReturn } from '../../types';
+import type {
+  LtAuthMode,
+  LtAuthState,
+  LtPasskeyAuthResult,
+  LtPasskeyRegisterResult,
+  LtSocialSignInParams,
+  LtTwoFactorMethod,
+  LtUser,
+  LtUserInput,
+  UseLtAuthReturn,
+} from '../../types';
 
 import { useNuxtApp, useCookie, useState, useRequestHeaders, useRuntimeConfig, ref, computed, watch } from '#imports';
 import { ltArrayBufferToBase64Url, ltBase64UrlToUint8Array } from '../../utils/crypto';
@@ -232,6 +242,9 @@ export function useLtAuth(): UseLtAuthReturn {
   // Whether `features` holds an answer of the API (`featuresFetched` is also set while the first
   // request is on its way, and is reset when it fails, so the next `useLtAuth()` call asks again)
   const featuresAnswered = useState<boolean>('lt-auth-features-answered', () => false);
+  // The second factors the sign-in that waits for one can be finished with (`twoFactorMethods`),
+  // shared so the 2FA page reads what the login page's sign-in answered
+  const twoFactorMethods = useState<LtTwoFactorMethod[]>('lt-auth-two-factor-methods', () => []);
 
   // What `useLtTenant()` keeps (only with `ltExtensions.tenant`), for `signOut()` to forget.
   // Taken here, while the Nuxt context exists: `signOut()` runs after an `await`.
@@ -689,8 +702,11 @@ export function useLtAuth(): UseLtAuthReturn {
     ...authClient.signIn,
     email: async (params: { email: string; password: string; rememberMe?: boolean }, options?: any) => {
       isLoading.value = true;
+      // A failed attempt leaves no list of an earlier one behind
+      twoFactorMethods.value = [];
       try {
         const result = await authClient.signIn.email(params, options);
+        twoFactorMethods.value = pendingTwoFactorMethods(result);
 
         // Extract token from response (JWT mode: cookies: false). Only a JWT counts: nest-server
         // converts the body token to one in JWT mode and removes it in cookie mode, and anything
@@ -742,6 +758,8 @@ export function useLtAuth(): UseLtAuthReturn {
     ...authClient.signUp,
     email: async (params: { email: string; name: string; password: string } & Record<string, unknown>, options?: any) => {
       isLoading.value = true;
+      // A sign-up never waits for a second factor (ng-base does the same)
+      twoFactorMethods.value = [];
       try {
         const result = await authClient.signUp.email(params, options);
 
@@ -801,6 +819,7 @@ export function useLtAuth(): UseLtAuthReturn {
       const result = await authClient.signOut(options);
       // Clear user data on logout
       clearUser();
+      twoFactorMethods.value = [];
       // The list belongs to the session; the selection stays for this user's next sign-in, by id only
       if (tenantState) {
         keepLtTenantIdOnly();
@@ -921,6 +940,8 @@ export function useLtAuth(): UseLtAuthReturn {
         }
       }
 
+      // A passkey sign-in finishes a sign-in of its own: no list of an abandoned password sign-in stays
+      twoFactorMethods.value = [];
       if (signedInUser) {
         setUser(signedInUser, 'cookie');
         switchToJwtMode().catch(() => {});
@@ -1085,7 +1106,7 @@ export function useLtAuth(): UseLtAuthReturn {
    * Completes a sign-in Better-Auth answered itself: one that stopped at the second factor, or
    * one through a social provider with an ID token.
    *
-   * Better-Auth answers `verify-totp`, `verify-backup-code` and `sign-in/social` (with `idToken`)
+   * Better-Auth answers `verify-totp`, `verify-otp`, `verify-backup-code` and `sign-in/social` (with `idToken`)
    * with `{ token, user }`, the token being its session token, and has set the httpOnly session
    * cookie. That token is never stored: the user is signed in on the cookie session and the JWT
    * comes from `/iam/token`. Only a JWT a server already put into the body (JWT mode,
@@ -1098,6 +1119,8 @@ export function useLtAuth(): UseLtAuthReturn {
     if (answer?.error || !data?.user) {
       return;
     }
+    // Signed in: no sign-in waits for a second factor any more
+    twoFactorMethods.value = [];
     if (isLtJwtShaped(data.token)) {
       jwtToken.value = data.token;
       setUser(data.user, 'jwt');
@@ -1107,10 +1130,32 @@ export function useLtAuth(): UseLtAuthReturn {
     await switchToJwtMode();
   }
 
-  // The client's two-factor methods; the two that finish a sign-in also put the user into the
+  /**
+   * The second factors a sign-in answer waits for. nest-server (>= 12.20.1) names them in
+   * `twoFactorMethods` next to `requiresTwoFactor: true`; Better-Auth's own answer is
+   * `twoFactorRedirect: true`. Empty when the sign-in did not wait for one. Without the list: an
+   * API before 12.20.1 knew only the authenticator app, and a newer one that could not read the
+   * list for this user offers what `/features` names. Names this module has no method for are
+   * left out, so no page offers a factor it cannot finish.
+   */
+  function pendingTwoFactorMethods(result: unknown): LtTwoFactorMethod[] {
+    const answer = result as null | undefined | Record<string, unknown>;
+    // `{ data, error }`, or the body itself with `throw: true`
+    const body = (answer && typeof answer === 'object' && 'data' in answer ? answer.data : answer) as
+      | null
+      | undefined
+      | { requiresTwoFactor?: unknown; twoFactorMethods?: unknown; twoFactorRedirect?: unknown };
+    if (!body || typeof body !== 'object' || (body.requiresTwoFactor !== true && body.twoFactorRedirect !== true)) {
+      return [];
+    }
+    const named = Array.isArray(body.twoFactorMethods) ? body.twoFactorMethods : Array.isArray(features.value.twoFactorMethods) ? features.value.twoFactorMethods : ['totp'];
+    return [...new Set(named.filter((method): method is LtTwoFactorMethod => method === 'otp' || method === 'totp'))];
+  }
+
+  // The client's two-factor methods; the three that finish a sign-in also put the user into the
   // auth state, the safe way (see `completeForwardedSignIn`).
   const verifyingTwoFactor =
-    (method: 'verifyBackupCode' | 'verifyTotp') =>
+    (method: 'verifyBackupCode' | 'verifyOtp' | 'verifyTotp') =>
     async <T extends { code: string }>(params: T, options?: unknown): Promise<unknown> => {
       isLoading.value = true;
       try {
@@ -1123,7 +1168,23 @@ export function useLtAuth(): UseLtAuthReturn {
     };
   const twoFactor = {
     ...authClient.twoFactor,
+    /**
+     * `method: 'otp'` turns 2FA on at once (nest-server >= 12.20.1), so the signed-in user is
+     * stored with `twoFactorEnabled: true`, keeping the auth mode. The authenticator app is on
+     * only once `verifyTotp` confirms a code: that answer changes nothing here, as before.
+     */
+    enable: async <T extends { password: string }>(params: T, options?: unknown): Promise<unknown> => {
+      const epoch = getLtSignOutEpoch();
+      const result = await authClient.twoFactor.enable(params, options);
+      const answer = (result as null | undefined | { data?: null | { method?: unknown } })?.data;
+      // Nothing started before a sign-out writes after it (see getLtSignOutEpoch())
+      if (answer?.method === 'otp' && user.value && getLtSignOutEpoch() === epoch) {
+        setUser({ ...user.value, twoFactorEnabled: true });
+      }
+      return result;
+    },
     verifyBackupCode: verifyingTwoFactor('verifyBackupCode'),
+    verifyOtp: verifyingTwoFactor('verifyOtp'),
     verifyTotp: verifyingTwoFactor('verifyTotp'),
   };
 
@@ -1195,5 +1256,6 @@ export function useLtAuth(): UseLtAuthReturn {
     // Better Auth client passthrough
     passkey: authClient.passkey,
     twoFactor,
+    twoFactorMethods: computed(() => twoFactorMethods.value),
   };
 }

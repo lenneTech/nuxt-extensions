@@ -15,7 +15,7 @@ const SESSION_TOKEN = 'XqvQpZ8R2b1sD4fG6hJ7kL9mN0pQrStU';
 const JWT = 'eyJhbGciOiJFZERTQSJ9.eyJzdWIiOiJ1c2VyLTEifQ.c2lnbmF0dXJl';
 const USER = { email: 'someone@test.com', id: 'user-1' };
 
-const base = { disable: vi.fn(), enable: vi.fn(), verifyBackupCode: vi.fn(), verifyTotp: vi.fn() };
+const base = { disable: vi.fn(), enable: vi.fn(), sendOtp: vi.fn(), verifyBackupCode: vi.fn(), verifyOtp: vi.fn(), verifyTotp: vi.fn() };
 const changePassword = vi.fn();
 
 vi.mock('better-auth/vue', () => ({
@@ -50,7 +50,9 @@ describe('auth client — 2FA answers without the session token', () => {
 
   beforeEach(async () => {
     base.verifyTotp.mockReset();
+    base.verifyOtp.mockReset();
     base.verifyBackupCode.mockReset();
+    base.sendOtp.mockReset();
     changePassword.mockReset();
     const { createLtAuthClient } = await import('../src/runtime/lib/auth-client');
     client = createLtAuthClient({ baseURL: 'https://api.example.com' } as any);
@@ -60,7 +62,7 @@ describe('auth client — 2FA answers without the session token', () => {
     document.cookie = 'lt-jwt-token=; path=/; max-age=0';
   });
 
-  it.each(['verifyTotp', 'verifyBackupCode'] as const)('%s removes the session token and keeps the user', async (method) => {
+  it.each(['verifyTotp', 'verifyOtp', 'verifyBackupCode'] as const)('%s removes the session token and keeps the user', async (method) => {
     base[method].mockResolvedValue({ data: { token: SESSION_TOKEN, user: USER }, error: null });
 
     const result = await client.twoFactor[method]({ code: '123456', trustDevice: true });
@@ -80,6 +82,17 @@ describe('auth client — 2FA answers without the session token', () => {
     base.verifyTotp.mockResolvedValue(error);
 
     await expect(client.twoFactor.verifyTotp({ code: '000000' })).resolves.toBe(error);
+  });
+
+  it('sendOtp forwards its arguments and answer as they are', async () => {
+    const answer = { data: { status: true }, error: null };
+    base.sendOtp.mockResolvedValue(answer);
+
+    await expect(client.twoFactor.sendOtp()).resolves.toBe(answer);
+    await client.twoFactor.sendOtp({ trustDevice: true }, { headers: { 'x-test': '1' } });
+
+    expect(base.sendOtp).toHaveBeenNthCalledWith(1);
+    expect(base.sendOtp).toHaveBeenNthCalledWith(2, { trustDevice: true }, { headers: { 'x-test': '1' } });
   });
 
   it('changePassword removes the session token of the new session (revokeOtherSessions)', async () => {
@@ -112,6 +125,7 @@ describe('auth client — 2FA answers carrying a JWT', () => {
 
   beforeEach(async () => {
     base.verifyTotp.mockReset();
+    base.verifyOtp.mockReset();
     base.verifyBackupCode.mockReset();
     base.disable.mockReset();
     base.enable.mockReset();
@@ -125,7 +139,7 @@ describe('auth client — 2FA answers carrying a JWT', () => {
     client = createLtAuthClient({ baseURL: 'https://api.example.com' } as any);
   });
 
-  it.each(['verifyTotp', 'verifyBackupCode'] as const)('%s stores the JWT of the answer in place of the refused one', async (method) => {
+  it.each(['verifyTotp', 'verifyOtp', 'verifyBackupCode'] as const)('%s stores the JWT of the answer in place of the refused one', async (method) => {
     base[method].mockResolvedValue({ data: { token: JWT, user: USER }, error: null });
 
     const result = await client.twoFactor[method]({ code: '123456' });

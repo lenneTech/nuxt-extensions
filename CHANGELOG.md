@@ -6,6 +6,32 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 the scheme in the README section "Versioning": MAJOR is the Nuxt major, MINOR is a change you have
 to act on when you update, PATCH is a fix or addition you can take as it is.
 
+## [4.1.3] - 2026-12-23
+
+Nothing to do when you update. Client support for two-factor codes by e-mail (nest-server 12.20.1),
+and dependency maintenance.
+
+### Added
+
+- **Two-factor codes by e-mail.** For an API with `betterAuth.twoFactor.otp` (nest-server 12.20.1, off
+  unless configured): `twoFactor.sendOtp()` mails a sign-in code and `twoFactor.verifyOtp()` finishes
+  the sign-in, on `useLtAuth()` and `useLtAuthClient()`. As with `verifyTotp()`, the session token in
+  the answer never reaches application code or the readable token cookie.
+- **`useLtAuth().twoFactorMethods`** holds the second factors the waiting sign-in can be finished with
+  (`'totp'`, `'otp'`), as the API named them for this user. Offer the e-mail code only while it
+  contains `'otp'`. New type `LtTwoFactorMethod`.
+- **`useLtAuth().twoFactor.enable({ method: 'otp', password })`** stores the signed-in user with
+  `twoFactorEnabled: true`, because the API turns the e-mail code on at once. Turning on the
+  authenticator app works as before.
+
+README, "Two-factor codes by e-mail", shows the flow, the backup codes and the error codes.
+
+### Changed
+
+- Development dependencies: vue 3.5.48; in the build and test tooling domutils 4.1.2 (security
+  advisories, through css-select 7), ws 8.23.4, tar 8.1.12, minimatch 11.0.21, brace-expansion 5.1.6.
+  The runtime dependency and the peer ranges are unchanged.
+
 ## [4.1.2] - 2026-12-17
 
 Nothing to do when you update. A fix for uploading the same file twice, and dependency maintenance.

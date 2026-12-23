@@ -220,6 +220,13 @@ export interface LtSocialSignInParams {
   scopes?: string[];
 }
 
+/**
+ * A second factor a sign-in can be finished with: `totp`, a code from an authenticator app
+ * (`twoFactor.verifyTotp`), or `otp`, a code by e-mail (`twoFactor.sendOtp` then
+ * `twoFactor.verifyOtp`, nest-server >= 12.20.1 with `betterAuth.twoFactor.otp`).
+ */
+export type LtTwoFactorMethod = 'otp' | 'totp';
+
 export interface UseLtAuthReturn {
   // Auth state
   authMode: ComputedRef<LtAuthMode>;
@@ -399,14 +406,55 @@ export interface UseLtAuthReturn {
    * Better-Auth's two-factor methods (`enable`, `disable` and `generateBackupCodes` hash the
    * password, as on `useLtAuthClient()`).
    *
-   * `verifyTotp` and `verifyBackupCode` also finish a sign-in that stopped at the second factor:
-   * they put the user into the auth state on the cookie session and fetch the JWT from
-   * `/iam/token`. The session token Better-Auth puts into their answer is never stored; in the
-   * readable token cookie it would be one XSS away from an attacker. Use these on a 2FA sign-in
-   * page rather than `useLtAuthClient().twoFactor` plus `setUser()`.
+   * `verifyTotp`, `verifyOtp` and `verifyBackupCode` also finish a sign-in that stopped at the
+   * second factor: they put the user into the auth state on the cookie session and fetch the JWT
+   * from `/iam/token`. The session token Better-Auth puts into their answer is never stored; in
+   * the readable token cookie it would be one XSS away from an attacker. Use these on a 2FA
+   * sign-in page rather than `useLtAuthClient().twoFactor` plus `setUser()`.
    */
   twoFactor: Record<string, unknown> & {
+    /**
+     * Turn 2FA on for the signed-in user. Without `method` (or with `'totp'`) the answer carries
+     * the `totpURI` for the authenticator app, and 2FA is on once `verifyTotp` confirms a code, as
+     * before. With `method: 'otp'` (nest-server >= 12.20.1 with `betterAuth.twoFactor.otp`) the
+     * server turns it on at once and answers `{ method: 'otp' }` (nest-server 12.20.1 adds
+     * `backupCodes`); the signed-in user is then stored with `twoFactorEnabled: true`, in the auth
+     * mode it had.
+     */
+    enable: <T extends { issuer?: string; method?: LtTwoFactorMethod; password: string }>(params: NoStrayCredential<T, 'password'>, options?: unknown) => Promise<unknown>;
+    /**
+     * Mail a sign-in code to the user whose sign-in waits for the second factor (nest-server >=
+     * 12.20.1 with `betterAuth.twoFactor.otp`). Offer it only while {@link UseLtAuthReturn.twoFactorMethods}
+     * contains `'otp'`: the answer is `{ status: true }` also when the server mails nothing (a
+     * user with an authenticator app, unless the API sets `otp.offerToTotpUsers`).
+     */
+    sendOtp: (params?: { trustDevice?: boolean }, options?: unknown) => Promise<unknown>;
     verifyBackupCode: <T extends { code: string }>(params: T, options?: unknown) => Promise<unknown>;
+    /**
+     * Verify the code from the mail; `trustDevice: true` skips the second factor on this device for
+     * 30 days. The signature is `verifyTotp`'s on purpose: a page picks one of them
+     * (`useOtp ? twoFactor.verifyOtp : twoFactor.verifyTotp`) and calls the result, which
+     * TypeScript refuses for a union of differing generic signatures.
+     */
+    verifyOtp: <T extends { code: string }>(params: T, options?: unknown) => Promise<unknown>;
     verifyTotp: <T extends { code: string }>(params: T, options?: unknown) => Promise<unknown>;
   };
+  /**
+   * The second factors the sign-in that waits for one can be finished with, from the answer of
+   * `signIn.email()` (`twoFactorMethods`, nest-server >= 12.20.1): `['totp']`, `['otp']` or both.
+   * Empty while no sign-in waits; set back to empty by a sign-in that is finished (second
+   * factor, passkey, social), a sign-in that did not wait for a second factor or failed, a
+   * sign-up, and `signOut()`.
+   *
+   * Offer the e-mail code only while this contains `'otp'`. A user who set up an authenticator
+   * app is named `totp` alone, and `sendOtp()` mails them nothing (unless the API sets
+   * `otp.offerToTotpUsers`). An answer that waits without naming them comes from an API before
+   * 12.20.1, which knew only the authenticator app (`['totp']`), or from a newer one that could
+   * not read them for this user (then `features.value.twoFactorMethods`, what the API offers at
+   * all). Shared state of this tab (`useState`), so the login page and the 2FA page see the same
+   * list; a reload of the 2FA page empties it. Backup codes are never listed. Better-Auth (1.7)
+   * keeps them with the authenticator app's record; for the e-mail code nest-server 12.20.1
+   * writes that record. Without it `verifyBackupCode` answers `BACKUP_CODES_NOT_ENABLED`.
+   */
+  twoFactorMethods: ComputedRef<LtTwoFactorMethod[]>;
 }
