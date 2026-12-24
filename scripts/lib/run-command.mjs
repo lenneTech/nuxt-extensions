@@ -14,7 +14,7 @@
  * `stdout + stderr`, which are both empty when the process never started.
  */
 
-import crossSpawn from "cross-spawn";
+import { spawnSync } from "cross-spawn";
 
 /**
  * @param {string} command
@@ -23,7 +23,7 @@ import crossSpawn from "cross-spawn";
  * @returns {string} stdout
  */
 export function runCommandSync(command, args = [], options = {}) {
-  const result = crossSpawn.sync(command, [...args], { encoding: "utf8", ...options });
+  const result = spawnSync(command, [...args], { encoding: "utf8", ...options });
   const line = [command, ...args].join(" ");
   const stdout = String(result.stdout ?? "");
   const stderr = String(result.stderr ?? "");

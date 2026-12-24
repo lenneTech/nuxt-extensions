@@ -310,9 +310,10 @@ overrides:
   # raise to the newest 11.x on the next run); keys and glob targets unchanged (14.0.9 is still the newest 14.x), no new glob or
   # minimatch advisory. Fresh resolves: with the block one minimatch 11.0.21; without it readdir-glob 3.0.0 takes 10.2.6 again and
   # audit reports GHSA-g3hv-75wg-m249 and GHSA-c859-jr93-m5j4, so LOAD-BEARING. Both glob entries still LATENT.
+  # Raised 2026-12-24: minimatch target 11.0.21 -> 11.0.22 (the newest 11.x), key and glob targets unchanged.
   '@vercel/nft>glob@<14.0.6': '14.0.9'
   'archiver-utils>glob@<14.0.6': '14.0.9'
-  'readdir-glob>minimatch@<11.0.10': '11.0.21'
+  'readdir-glob>minimatch@<11.0.10': '11.0.22'
   # tar — five advisories in one line (GHSA-23hp-3jrh-7fpw critical: decompression/parse DoS via
   # unlimited input; GHSA-8x88-c5mf-7j5w, GHSA-w8wr-v893-vjvp, GHSA-gvwx-54wh-qm9j,
   # GHSA-r292-9mhp-454m). The highest patch floor across them is 7.5.21.
@@ -392,6 +393,7 @@ overrides:
   # Raised 2026-12-23: target 8.1.9 -> 8.1.12 (2026-12-21T02:14Z, the newest tar 8), key unchanged. Re-measured: node-pre-gyp
   # 2.0.3's main entry loads no tar module, 8.1.12 still loads through `require` and exports `create` and `extract`. A fresh
   # resolve without the block gives tar 7.5.24 with 22 advisories, so the entry stays LOAD-BEARING.
+  # Verified 2026-12-24: target HELD at 8.1.12: 8.2.0 was younger than 24h on this run; raise it on the next run.
   '@mapbox/node-pre-gyp>tar@<8.0.2': '8.1.12'
   # shell-quote — two advisories in one line, both via nuxt > @nuxt/devtools > launch-editor
   # (requests ^1.8.4, which intersects the key, so the target is a PIN, not a floor):

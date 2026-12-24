@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 the scheme in the README section "Versioning": MAJOR is the Nuxt major, MINOR is a change you have
 to act on when you update, PATCH is a fix or addition you can take as it is.
 
+## [4.1.4] - 2026-12-24
+
+Nothing to do when you update. Dependency maintenance, no change to the module's code.
+
+### Changed
+
+- Built and tested against better-auth and `@better-auth/passkey` 1.7.31, the version nest-server
+  12.20.2 uses. The peer range stays `>=1.7.16 <1.8.0`.
+- Development dependencies: cross-spawn 8.0.0, vue-tsc 3.4.4, oxlint 1.99.0, oxlint-tsgolint 7.1.2000,
+  oxfmt 0.84.0; in the build tooling minimatch 11.0.22. The runtime dependency is unchanged.
+
 ## [4.1.3] - 2026-12-23
 
 Nothing to do when you update. Client support for two-factor codes by e-mail (nest-server 12.20.1),
