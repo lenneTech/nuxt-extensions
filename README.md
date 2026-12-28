@@ -1117,7 +1117,8 @@ server-only `NUXT_API_URL`, and server and browser render the same `src`. Only t
 
 **Images in the size they are shown.** With `file.imageVariants` on the API (nest-server 12.24.1 or later,
 off by default), `getImageUrl(id, width)` and `getImageSrcset(id, { maxWidth })` point at
-smaller WebP versions of a stored image:
+smaller WebP versions of a stored image. The API project also needs the package `sharp`
+(`pnpm add sharp`); without it the API logs an error and delivers the stored image:
 
 ```vue
 <script setup lang="ts">
