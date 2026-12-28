@@ -6,6 +6,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 the scheme in the README section "Versioning": MAJOR is the Nuxt major, MINOR is a change you have
 to act on when you update, PATCH is a fix or addition you can take as it is.
 
+## [4.1.8] - 2026-12-28
+
+Nothing to change when you update.
+
+### Added
+
+- `useLtConfirmLeave()` asks for every form with `useLtUnsavedChanges()` before signing out, while "save" still
+  works. See the README, "Unsaved Changes".
+
+### Changed
+
+- `confirmLeave()` of `useLtUnsavedChanges()` no longer speaks of leaving the page: "If you continue now, your
+  changes will be lost." with "Keep editing" (`unsavedReplaceDescription`, `unsavedKeepEditing` in
+  `ltConfirm.labels`). Links and the back button ask as before.
+
+### Fixed
+
+- An answer to the question counts only for the input it was given for: what is typed while a slow navigation
+  still runs is asked about again.
+- After such an answer the browser no longer adds its own question when the app reloads the page.
+
 ## [4.1.7] - 2026-12-28
 
 Nothing to change when you update.

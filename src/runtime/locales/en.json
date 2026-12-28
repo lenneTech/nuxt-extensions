@@ -16,6 +16,8 @@
       "requireText": "Type “[text]” to confirm",
       "unsavedDescription": "If you leave the page now, your changes are lost.",
       "unsavedDiscard": "Discard",
+      "unsavedKeepEditing": "Keep editing",
+      "unsavedReplaceDescription": "If you continue now, your changes will be lost.",
       "unsavedSave": "Save",
       "unsavedSaveFailed": "Saving failed. Your changes are still here.",
       "unsavedStay": "Stay on the page",

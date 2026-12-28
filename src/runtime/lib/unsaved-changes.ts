@@ -1,3 +1,21 @@
+/** A form of `useLtUnsavedChanges()` on an open page */
+export interface LtUnsavedForm {
+  /** Forget the last answer: the page stays open after all */
+  askAgain: () => void;
+  /** Whether the page may be left; asks when input would be lost */
+  mayLeave: () => Promise<boolean>;
+}
+
+/** By app, never one list for all: the module scope of a server is shared by every request */
+const forms = new WeakMap<object, Set<LtUnsavedForm>>();
+
+/** The forms on the open pages of this app. Connects `useLtUnsavedChanges()` with `useLtConfirmLeave()` */
+export function ltUnsavedForms(nuxtApp: object): Set<LtUnsavedForm> {
+  const open = forms.get(nuxtApp) ?? new Set();
+  forms.set(nuxtApp, open);
+  return open;
+}
+
 /**
  * Text that is equal exactly when two form states are. Nothing entered is written in three ways
  * (`''`, `null`, missing), and a field that was filled and emptied again has no change to lose.

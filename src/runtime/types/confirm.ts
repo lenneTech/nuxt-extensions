@@ -38,7 +38,7 @@ export interface LtUnsavedChangesOptions {
 }
 
 export interface UseLtUnsavedChangesReturn {
-  /** Ask as if the page were left, for a dialog or a tab with a form. `true`: go on */
+  /** Ask before the input is replaced or closed while the page stays: another record in the form, a dialog, a tab. `true`: go on */
   confirmLeave: () => Promise<boolean>;
   isDirty: ComputedRef<boolean>;
   /**
@@ -54,8 +54,13 @@ export interface LtConfirmLabels {
   confirm: string;
   /** `[text]` */
   requireText: string;
+  /** The page is left: a link, the back button, signing out */
   unsavedDescription: string;
   unsavedDiscard: string;
+  /** Instead of `unsavedStay` where the page stays open (`confirmLeave()`) */
+  unsavedKeepEditing: string;
+  /** Instead of `unsavedDescription` where the page stays open (`confirmLeave()`) */
+  unsavedReplaceDescription: string;
   unsavedSave: string;
   unsavedSaveFailed: string;
   unsavedStay: string;

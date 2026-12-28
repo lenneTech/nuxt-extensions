@@ -1,13 +1,15 @@
 /**
  * `useLtConfirm()` and `useLtUnsavedChanges()` with the real modal and a real router. The one promise
- * that counts: input leaves only when it was saved or given up.
+ * that counts: input leaves only when it was saved or given up. `useLtConfirmLeave()` asks for all of them.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { defineComponent, h, reactive } from 'vue';
+import { defineComponent, h, KeepAlive, reactive, ref } from 'vue';
+import { RouterView } from 'vue-router';
 
 import type { LtConfirmOptions, LtUnsavedChangesOptions, UseLtUnsavedChangesReturn } from '../../src/runtime/types/confirm';
 
 import { useLtConfirm } from '../../src/runtime/composables/use-lt-confirm';
+import { useLtConfirmLeave } from '../../src/runtime/composables/use-lt-confirm-leave';
 import { useLtUnsavedChanges } from '../../src/runtime/composables/use-lt-unsaved-changes';
 import { all, button, cleanup, mount, settle, text, type, until } from './support';
 
@@ -232,5 +234,183 @@ describe('useLtUnsavedChanges', () => {
     form.name = 'a';
     await router.push('/other');
     expect(router.currentRoute.value.path).toBe('/form/1');
+  });
+
+  it('speaks of continuing where the page stays open', async () => {
+    await open();
+    form.name = 'a';
+    const answer = guard.confirmLeave();
+    const element = await until(dialog);
+    expect(text(element)).toContain('Wenn du jetzt fortfährst, gehen deine Änderungen verloren.');
+    expect(all('button', element).map(text)).toEqual(['Weiter bearbeiten', 'Verwerfen']);
+    button('Weiter bearbeiten').click();
+    expect(await answer).toBe(false);
+  });
+
+  it('asks again about input typed after the answer, while the navigation still runs', async () => {
+    const ask = vi.fn(async () => 'discard' as const);
+    const router = await open(() => ({ ask }));
+    let arrive!: () => void;
+    const slow = new Promise<void>((resolve) => (arrive = resolve));
+    router.beforeEach(async (to) => {
+      if (to.path !== '/guarded') return undefined;
+      await slow;
+      return '/other';
+    });
+    form.name = 'a';
+    const leaving = router.push('/guarded');
+    await until(() => ask.mock.calls.length === 1);
+    await settle();
+    form.name = 'ab';
+    ask.mockResolvedValue('stay' as never);
+    arrive();
+    await leaving;
+    expect(ask).toHaveBeenCalledTimes(2);
+    expect(router.currentRoute.value.path).toBe('/form/1');
+  });
+});
+
+describe('useLtConfirmLeave', () => {
+  const first = reactive({ name: '' });
+  const second = reactive({ name: '' });
+  const askFirst = vi.fn<NonNullable<LtUnsavedChangesOptions['ask']>>();
+  const askSecond = vi.fn<NonNullable<LtUnsavedChangesOptions['ask']>>();
+  let confirmLeave: ReturnType<typeof useLtConfirmLeave>;
+
+  const formOf = (state: { name: string }, ask?: LtUnsavedChangesOptions['ask']) =>
+    defineComponent({
+      setup() {
+        useLtUnsavedChanges({ ask, state });
+        return () => h('p', 'Form');
+      },
+    });
+  const pageWith = (...forms: ReturnType<typeof formOf>[]) =>
+    defineComponent({
+      setup() {
+        confirmLeave = useLtConfirmLeave();
+        return () =>
+          h(
+            'main',
+            forms.map((form) => h(form)),
+          );
+      },
+    });
+
+  beforeEach(() => {
+    first.name = '';
+    second.name = '';
+    askFirst.mockReset().mockResolvedValue('discard');
+    askSecond.mockReset().mockResolvedValue('discard');
+  });
+
+  it('asks about leaving the page, and the navigation after it does not ask again', async () => {
+    const router = await mount({ '/': pageWith(formOf(first)), '/login': other });
+    expect(await confirmLeave()).toBe(true);
+    first.name = 'a';
+    const answer = confirmLeave();
+    expect(text(await until(dialog))).toContain('Wenn du die Seite jetzt verlässt');
+    button('Verwerfen').click();
+    expect(await answer).toBe(true);
+    await until(() => !dialog());
+    await router.push('/login');
+    expect(router.currentRoute.value.path).toBe('/login');
+  });
+
+  it('asks again when something was typed after the answer', async () => {
+    const router = await mount({ '/': pageWith(formOf(first, askFirst)), '/login': other });
+    first.name = 'a';
+    expect(await confirmLeave()).toBe(true);
+    first.name = 'ab';
+    askFirst.mockResolvedValue('stay');
+    await router.push('/login');
+    expect(askFirst).toHaveBeenCalledTimes(2);
+    expect(router.currentRoute.value.path).toBe('/');
+  });
+
+  it('asks about input typed after saving, for a form that only says whether it is dirty', async () => {
+    const dirty = ref(false);
+    const form = defineComponent({
+      setup() {
+        useLtUnsavedChanges({ ask: askFirst, dirty, save: () => void (dirty.value = false) });
+        return () => h('p', 'Form');
+      },
+    });
+    const router = await mount({ '/': pageWith(form), '/login': other });
+    dirty.value = true;
+    askFirst.mockResolvedValue('save');
+    expect(await confirmLeave()).toBe(true);
+    dirty.value = true;
+    askFirst.mockResolvedValue('stay');
+    await router.push('/login');
+    expect(askFirst).toHaveBeenCalledTimes(2);
+    expect(router.currentRoute.value.path).toBe('/');
+  });
+
+  it('asks again when signing out failed and more was typed, for a form that only says whether it is dirty', async () => {
+    const form = defineComponent({
+      setup() {
+        useLtUnsavedChanges({ ask: askFirst, dirty: true });
+        return () => h('input');
+      },
+    });
+    const router = await mount({ '/': pageWith(form), '/login': other });
+    expect(await confirmLeave()).toBe(true);
+    (await until(() => all('input')[0])).dispatchEvent(new Event('input', { bubbles: true }));
+    askFirst.mockResolvedValue('stay');
+    await router.push('/login');
+    expect(askFirst).toHaveBeenCalledTimes(2);
+    expect(router.currentRoute.value.path).toBe('/');
+  });
+
+  it('lets the page reload after the answer, and holds it again after more input', async () => {
+    const unload = (): boolean => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+    await mount({ '/': pageWith(formOf(first, askFirst)) });
+    first.name = 'a';
+    expect(unload()).toBe(true);
+    expect(await confirmLeave()).toBe(true);
+    expect(unload()).toBe(false);
+    first.name = 'ab';
+    expect(unload()).toBe(true);
+  });
+
+  it('forgets the answers for the other forms when the user stays for one', async () => {
+    const router = await mount({ '/': pageWith(formOf(first, askFirst), formOf(second, askSecond)), '/login': other });
+    first.name = 'a';
+    second.name = 'b';
+    askSecond.mockResolvedValue('stay');
+    expect(await confirmLeave()).toBe(false);
+    askFirst.mockResolvedValue('stay');
+    await router.push('/login');
+    expect(askFirst).toHaveBeenCalledTimes(2);
+    expect(router.currentRoute.value.path).toBe('/');
+  });
+
+  it('asks nobody about a page that is left or only kept alive', async () => {
+    const layout = defineComponent({
+      setup() {
+        confirmLeave = useLtConfirmLeave();
+        return () => h(RouterView, null, { default: ({ Component }: { Component: never }) => h(KeepAlive, null, { default: () => Component }) });
+      },
+    });
+    const router = await mount({ '/': layout }, {});
+    router.addRoute({
+      children: [
+        { component: formOf(first, askFirst), path: 'form' },
+        { component: other, path: 'other' },
+      ],
+      component: layout,
+      path: '/kept',
+    });
+    await router.push('/kept/form');
+    first.name = 'a';
+    await router.push('/kept/other');
+    await settle();
+    expect(askFirst).toHaveBeenCalledOnce();
+    expect(await confirmLeave()).toBe(true);
+    expect(askFirst).toHaveBeenCalledOnce();
+    await router.push('/kept/form');
+    await settle();
+    await confirmLeave();
+    expect(askFirst).toHaveBeenCalledTimes(2);
   });
 });

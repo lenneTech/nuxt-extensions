@@ -1316,8 +1316,27 @@ text. Without `save` the dialog offers only stay and discard.
   `save` that catches its error and shows it itself is therefore safe, as long as it calls `markSaved()`
   only after success.
 - `dirty` replaces `state` where the project already knows whether something changed.
-- For a form in a dialog or a tab, ask `if (await confirmLeave()) close()`.
+- Where the input goes while the page stays, ask `confirmLeave()` yourself: before another record is loaded
+  into the form, or before its dialog closes (`if (await confirmLeave()) close()`). The question then speaks
+  of continuing, not of leaving the page.
+- An answer counts for the input it was given for: what is typed afterwards is asked about again. With
+  `dirty` alone there is nothing to compare, so any entry in a field counts; pass `state` as well where input
+  also changes without one, by drag and drop or a button.
 - `ask` replaces the dialog with the project's own.
+
+**Signing out** asks before the session ends. On the way to the login page it would be too late: the API
+refuses "save" by then. `useLtConfirmLeave()` covers every form on the open pages, and the navigation to the
+login page does not ask again, also when it loads the page anew:
+
+```ts
+const confirmLeave = useLtConfirmLeave();
+
+async function handleSignOut() {
+  if (!(await confirmLeave())) return;
+  await signOut();
+  await navigateTo('/auth/login');
+}
+```
 
 ### Web Share API
 

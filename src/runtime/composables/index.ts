@@ -18,6 +18,7 @@ export { useLtShare, type UseLtShareReturn } from './use-lt-share';
 
 // Confirm Composables
 export { useLtConfirm } from './use-lt-confirm';
+export { useLtConfirmLeave } from './use-lt-confirm-leave';
 export { useLtUnsavedChanges } from './use-lt-unsaved-changes';
 
 // List Composable

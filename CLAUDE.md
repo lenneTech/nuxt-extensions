@@ -34,6 +34,7 @@ src/
 | `useLtList()` | Search, sort, paging, selection and states of a list; `<LtDataTable>` renders it |
 | `useLtConfirm()` | Ask before an action, answers `true` or `false` |
 | `useLtUnsavedChanges()` | Ask before a page with unsaved input is left |
+| `useLtConfirmLeave()` | Ask for every open form before signing out |
 | `useLtErrorTranslation()` | Translate backend error codes |
 
 ### AI assistant (nest-server AI module)
@@ -941,7 +942,7 @@ to an offered width. Never build `?w=` by hand.
 ## Lists, Confirm Dialog, Unsaved Changes
 
 `useLtList()` (logic) and `<LtDataTable>` (Nuxt UI's `UTable` around it), `useLtConfirm()`,
-`useLtUnsavedChanges()`. Usage: README. **The table is on trial, not the default**: use it for simple lists
+`useLtUnsavedChanges()`, `useLtConfirmLeave()`. Usage: README. **The table is on trial, not the default**: use it for simple lists
 (search, sort, paging, selection) where it fits. A complex table stays in its project, and an existing one is
 never rebuilt onto this; whatever changes for its users needs the customer's consent.
 
@@ -962,7 +963,10 @@ Tests: `test/use-lt-list.test.ts`, `test/list.test.ts`, `test/unsaved-changes.te
   something goes wrong, the question itself included, and does not trust a `save` that returned while
   there are still changes: many catch their error and return.
 - **After an answer the guard is open for that one navigation only**, and closes again when the navigation
-  ends, in an error too (`router.onError`; `afterEach` does not run then).
+  ends, in an error too (`router.onError`; `afterEach` does not run then). It counts only for the input it was
+  given for (the serialized state), so what is typed during a slow navigation is asked about.
+- **The open forms are kept per Nuxt app** (`ltUnsavedForms()`), never in one module-level list, and are
+  registered in the browser only. ng-base has the same behaviour and texts (`LtUnsavedChangesRegistry`).
 - **`rowTo` is untrusted**: it may hand on a stored address. Only paths of the app become a link.
 - **A new option needs two projects with opposite needs**; anything else is a slot.
 

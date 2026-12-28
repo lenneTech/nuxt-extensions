@@ -25,7 +25,7 @@ import type { LtExtensionsModuleOptions, LtExtensionsPublicRuntimeConfig } from 
 
 // Module meta
 export const name = '@lenne.tech/nuxt-extensions';
-export const version = '4.1.7';
+export const version = '4.1.8';
 export const configKey = 'ltExtensions';
 
 // Default cookie names — re-exported from auth-state so consumers can read
@@ -282,6 +282,7 @@ export default defineNuxtModule<LtExtensionsModuleOptions>({
       { name: 'useLtTusUpload', from: resolve('./runtime/composables/use-lt-tus-upload') },
       { name: 'useLtShare', from: resolve('./runtime/composables/use-lt-share') },
       { name: 'useLtConfirm', from: resolve('./runtime/composables/use-lt-confirm') },
+      { name: 'useLtConfirmLeave', from: resolve('./runtime/composables/use-lt-confirm-leave') },
       { name: 'useLtUnsavedChanges', from: resolve('./runtime/composables/use-lt-unsaved-changes') },
       { name: 'useLtList', from: resolve('./runtime/composables/use-lt-list') },
       { name: 'toLtListParams', from: resolve('./runtime/lib/list') },

@@ -6,12 +6,12 @@
 
 import type { LtUnsavedChangesOptions, LtUnsavedChoice, UseLtUnsavedChangesReturn } from '../types/confirm';
 
-import { computed, getCurrentScope, onScopeDispose, ref, toValue } from 'vue';
+import { computed, getCurrentScope, onActivated, onDeactivated, onScopeDispose, ref, toValue } from 'vue';
 
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useNuxtApp, useRouter } from '#imports';
 import { createLtConfirmDialog, getLtConfirmLabels } from '../lib/confirm';
 import { ltAddToast } from '../lib/toast';
-import { serializeLtFormState } from '../lib/unsaved-changes';
+import { ltUnsavedForms, serializeLtFormState } from '../lib/unsaved-changes';
 
 /**
  * Call it in `setup` of the page or of a component on it.
@@ -33,21 +33,26 @@ export function useLtUnsavedChanges(options: LtUnsavedChangesOptions): UseLtUnsa
   const router = useRouter();
   const openDialog = options.ask ? undefined : createLtConfirmDialog();
 
-  const saved = ref(serializeLtFormState(toValue(options.state)));
+  const current = (): string => serializeLtFormState(toValue(options.state));
+  const saved = ref(current());
   // Read afresh on every decision: a state that is not reactive would leave the computed below behind
-  const hasChanges = (): boolean => (options.dirty === undefined ? serializeLtFormState(toValue(options.state)) !== saved.value : toValue(options.dirty));
+  const hasChanges = (): boolean => (options.dirty === undefined ? current() !== saved.value : toValue(options.dirty));
   const isDirty = computed(hasChanges);
 
   function markSaved(sent?: unknown): void {
-    saved.value = serializeLtFormState(sent === undefined ? toValue(options.state) : sent);
+    saved.value = sent === undefined ? current() : serializeLtFormState(sent);
   }
 
-  async function askUser(): Promise<LtUnsavedChoice> {
+  async function askUser(leavingPage: boolean): Promise<LtUnsavedChoice> {
     if (options.ask) {
       return options.ask({ canSave: !!options.save });
     }
     const labels = nuxtApp.runWithContext(() => getLtConfirmLabels()) as ReturnType<typeof getLtConfirmLabels>;
-    const texts = { cancelLabel: labels.unsavedStay, description: labels.unsavedDescription, title: labels.unsavedTitle };
+    const texts = {
+      cancelLabel: leavingPage ? labels.unsavedStay : labels.unsavedKeepEditing,
+      description: leavingPage ? labels.unsavedDescription : labels.unsavedReplaceDescription,
+      title: labels.unsavedTitle,
+    };
     const outcome = await openDialog!(
       options.save ? { ...texts, alternativeLabel: labels.unsavedDiscard, confirmLabel: labels.unsavedSave } : { ...texts, color: 'error', confirmLabel: labels.unsavedDiscard },
     );
@@ -58,10 +63,10 @@ export function useLtUnsavedChanges(options: LtUnsavedChangesOptions): UseLtUnsa
   }
 
   /** `false` unless the input is safe or given up: whatever goes wrong here, it must not be lost */
-  async function decide(): Promise<boolean> {
+  async function decide(leavingPage: boolean): Promise<boolean> {
     let choice: LtUnsavedChoice;
     try {
-      choice = await askUser();
+      choice = await askUser(leavingPage);
     } catch (error) {
       console.error('[useLtUnsavedChanges] The question could not be shown, the page stays open.', error);
       return false;
@@ -93,52 +98,68 @@ export function useLtUnsavedChanges(options: LtUnsavedChangesOptions): UseLtUnsa
 
   // A second attempt while the dialog is open (the back button) waits for the same answer
   let deciding: Promise<boolean> | undefined;
-  function confirmLeave(): Promise<boolean> {
+  function confirm(leavingPage: boolean): Promise<boolean> {
     if (!hasChanges()) {
       return Promise.resolve(true);
     }
-    deciding ??= decide().finally(() => (deciding = undefined));
+    deciding ??= decide(leavingPage).finally(() => (deciding = undefined));
     return deciding;
   }
 
-  // A redirect after the answer runs the guards again; the same navigation must not ask twice
-  let released = false;
-  async function guard(): Promise<boolean> {
+  // The answer counts for one navigation, whose redirects run the guards again and must not ask twice, and only for the
+  // input it was given for. With `dirty` alone there is no input to compare: there it ends with the next entry on the page
+  let released: string | undefined;
+  async function mayLeave(): Promise<boolean> {
     // Without changes nothing was answered: input typed while a slow navigation is pending still asks
-    if (released || !hasChanges()) {
+    if (!hasChanges() || released === current()) {
       return true;
     }
-    released = await confirmLeave();
-    return released;
+    const leave = await confirm(true);
+    // After saving there is nothing to remember, and `dirty` alone could not tell later input from it
+    released = leave && hasChanges() ? current() : undefined;
+    return leave;
   }
   const askAgain = (): void => {
-    released = false;
+    released = undefined;
   };
   const stopAfterEach = router.afterEach(askAgain);
   // A navigation that ends in an error (a middleware whose request failed) never reaches `afterEach`, and the page stays
   const stopOnError = router.onError(askAgain);
-  onBeforeRouteLeave(guard);
+  onBeforeRouteLeave(mayLeave);
   // Another record on the same page. A new query or hash keeps the page and its input
-  onBeforeRouteUpdate((to, from) => to.path === from.path || guard());
+  onBeforeRouteUpdate((to, from) => to.path === from.path || mayLeave());
 
   // Browsers show their own text here and allow no other
   const onBeforeUnload = (event: BeforeUnloadEvent): void => {
-    if (hasChanges()) {
+    // Signing out may load the login page anew: what was answered before is not asked a second time
+    if (hasChanges() && released !== current()) {
       event.preventDefault();
     }
   };
+  // As the router does with its guards: a page that is only kept alive is not asked about
+  const form = { askAgain, mayLeave };
+  const entryEvents = options.state === undefined ? ['input', 'change'] : [];
+  const close = (): void => {
+    ltUnsavedForms(nuxtApp).delete(form);
+  };
   if (import.meta.client) {
     window.addEventListener('beforeunload', onBeforeUnload);
+    entryEvents.forEach((name) => window.addEventListener(name, askAgain, true));
+    ltUnsavedForms(nuxtApp).add(form);
+    onActivated(() => ltUnsavedForms(nuxtApp).add(form));
+    onDeactivated(close);
   }
   if (getCurrentScope()) {
     onScopeDispose(() => {
       stopAfterEach();
       stopOnError();
+      close();
       if (import.meta.client) {
         window.removeEventListener('beforeunload', onBeforeUnload);
+        entryEvents.forEach((name) => window.removeEventListener(name, askAgain, true));
       }
     });
   }
 
-  return { confirmLeave, isDirty, markSaved };
+  return { confirmLeave: () => confirm(false), isDirty, markSaved };
 }

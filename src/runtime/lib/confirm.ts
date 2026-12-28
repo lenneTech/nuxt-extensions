@@ -17,6 +17,8 @@ export function getLtConfirmLabels(): LtConfirmLabels {
     requireText: t('lt.confirm.requireText', 'Gib zur Bestätigung „[text]“ ein'),
     unsavedDescription: t('lt.confirm.unsavedDescription', 'Wenn du die Seite jetzt verlässt, gehen deine Änderungen verloren.'),
     unsavedDiscard: t('lt.confirm.unsavedDiscard', 'Verwerfen'),
+    unsavedKeepEditing: t('lt.confirm.unsavedKeepEditing', 'Weiter bearbeiten'),
+    unsavedReplaceDescription: t('lt.confirm.unsavedReplaceDescription', 'Wenn du jetzt fortfährst, gehen deine Änderungen verloren.'),
     unsavedSave: t('lt.confirm.unsavedSave', 'Speichern'),
     unsavedSaveFailed: t('lt.confirm.unsavedSaveFailed', 'Das Speichern ist fehlgeschlagen. Deine Änderungen sind noch da.'),
     unsavedStay: t('lt.confirm.unsavedStay', 'Auf der Seite bleiben'),

@@ -16,6 +16,8 @@
       "requireText": "Gib zur Bestätigung „[text]“ ein",
       "unsavedDescription": "Wenn du die Seite jetzt verlässt, gehen deine Änderungen verloren.",
       "unsavedDiscard": "Verwerfen",
+      "unsavedKeepEditing": "Weiter bearbeiten",
+      "unsavedReplaceDescription": "Wenn du jetzt fortfährst, gehen deine Änderungen verloren.",
       "unsavedSave": "Speichern",
       "unsavedSaveFailed": "Das Speichern ist fehlgeschlagen. Deine Änderungen sind noch da.",
       "unsavedStay": "Auf der Seite bleiben",

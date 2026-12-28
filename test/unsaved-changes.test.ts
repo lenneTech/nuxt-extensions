@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { reactive } from 'vue';
 
-import { serializeLtFormState as serialize } from '../src/runtime/lib/unsaved-changes';
+import { ltUnsavedForms, serializeLtFormState as serialize } from '../src/runtime/lib/unsaved-changes';
 
 describe('serializeLtFormState', () => {
   it.each([
@@ -33,5 +33,15 @@ describe('serializeLtFormState', () => {
     expect(serialize(cycle)).toContain('circular');
     const shared = { x: 1 };
     expect(serialize({ a: shared, b: shared })).toBe(serialize({ a: { x: 1 }, b: { x: 1 } }));
+  });
+});
+
+describe('ltUnsavedForms', () => {
+  it('keeps the forms of two apps apart: the server renders several visitors at once', () => {
+    const [one, two] = [{}, {}];
+    const form = { askAgain: () => {}, mayLeave: async () => true };
+    ltUnsavedForms(one).add(form);
+    expect([...ltUnsavedForms(one)]).toEqual([form]);
+    expect(ltUnsavedForms(two).size).toBe(0);
   });
 });

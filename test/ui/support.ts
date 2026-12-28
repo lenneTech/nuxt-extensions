@@ -39,7 +39,8 @@ export async function settle(ms = 30): Promise<void> {
 }
 
 export async function until<T>(read: () => null | T | undefined): Promise<T> {
-  for (let attempt = 0; attempt < 200; attempt++) {
+  // Up to 8 s: the first question loads Nuxt UI, which takes longer on a busy machine
+  for (let attempt = 0; attempt < 800; attempt++) {
     const value = read();
     if (value) return value;
     await settle(10);

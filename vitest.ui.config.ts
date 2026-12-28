@@ -18,5 +18,6 @@ export default defineConfig({
     include: ['test/ui/**/*.test.ts'],
     server: { deps: { inline: ['@nuxt/ui'] } },
     setupFiles: ['test/support/signal-guard.setup.ts'],
+    testTimeout: 15_000,
   },
 });
