@@ -57,6 +57,8 @@ export interface LtListOptions<T> {
   mode?: 'client' | 'server';
   /** Rows per page, `false` shows all rows. Default 25 */
   pageSize?: false | number;
+  /** Loads a list again that brings its own `data`, such as `refresh` of `useAsyncData()`. Without it and without `fetch` there is no "try again" */
+  refresh?: () => unknown;
   /** Property or function that identifies a row. Default `id`. A row without a key throws: selection by position hits other rows after a reload */
   rowKey?: ((row: T) => number | string) | (keyof T & string);
   /** Waiting time after a keystroke in ms. Default 300 */
@@ -80,6 +82,8 @@ export interface LtListOptions<T> {
 export type LtListState = 'empty' | 'error' | 'loading' | 'noResults' | 'ready';
 
 export interface LtList<T> {
+  /** `refresh()` does something: the list has `fetch` or `refresh` */
+  canRefresh: boolean;
   clearSelection: () => void;
   error: ComputedRef<unknown>;
   isSelected: (row: T) => boolean;
@@ -92,7 +96,7 @@ export interface LtList<T> {
   pageSize: Ref<number>;
   /** Changes once per user action; in server mode without `fetch`, watch it to reload */
   query: ComputedRef<LtListQuery>;
-  /** Load again with the same query. Without `fetch` it does nothing */
+  /** Load again with the same query: `fetch`, else `refresh` of the options */
   refresh: () => Promise<void>;
   /** Rows of the current page */
   rows: ComputedRef<readonly T[]>;

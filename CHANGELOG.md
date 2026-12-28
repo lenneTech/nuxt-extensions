@@ -6,6 +6,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 the scheme in the README section "Versioning": MAJOR is the Nuxt major, MINOR is a change you have
 to act on when you update, PATCH is a fix or addition you can take as it is.
 
+## [4.1.7] - 2026-12-28
+
+Nothing to change when you update.
+
+### Added
+
+- `<LtDataTable max-height="100%">` fills its parent and scrolls inside itself, for a page that is one list.
+- `useLtList({ refresh })` for a list that brings its own `data`, such as `refresh` of `useAsyncData()`.
+
+### Fixed
+
+- "Try again" did nothing in a list that brings its own `data`. It now calls `refresh`, and is hidden without one.
+- `<LtDataTable>` failed the type check (TS2590) in a project with a vendored core, Nuxt's
+  `experimental.typedPages` and many pages. The behaviour is unchanged.
+- `<LtDataTable>` failed the type check (TS4104) in a project with a vendored core and Nuxt UI below 4.13, even
+  when the project never used it.
+- The page size of `<LtDataTable>` took the full width where a project makes every select `w-full`.
+
 ## [4.1.6] - 2026-12-28
 
 Nothing to change when you update. An app that uses none of the new parts downloads no additional JavaScript.

@@ -941,10 +941,12 @@ to an offered width. Never build `?w=` by hand.
 ## Lists, Confirm Dialog, Unsaved Changes
 
 `useLtList()` (logic) and `<LtDataTable>` (Nuxt UI's `UTable` around it), `useLtConfirm()`,
-`useLtUnsavedChanges()`. Usage: README. **In a project, build a list with these** instead of an own table
-around `UTable`; what is missing belongs here. Tests: `test/use-lt-list.test.ts`, `test/list.test.ts`,
-`test/unsaved-changes.test.ts`, and `test/ui` (own `vitest.ui.config.ts`), which renders with the real
-Nuxt UI and a real router.
+`useLtUnsavedChanges()`. Usage: README. **The table is on trial, not the default**: use it for simple lists
+(search, sort, paging, selection) where it fits. A complex table stays in its project, and an existing one is
+never rebuilt onto this; whatever changes for its users needs the customer's consent.
+
+Tests: `test/use-lt-list.test.ts`, `test/list.test.ts`, `test/unsaved-changes.test.ts`, and `test/ui` (own
+`vitest.ui.config.ts`), which renders with the real Nuxt UI and a real router.
 
 - **Unused, they cost a project no JavaScript.** Never register them globally, import them in a plugin or
   add a required dependency for them. `check:consumer` fails when a trace is in the bundle of an app that

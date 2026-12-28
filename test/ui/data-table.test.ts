@@ -150,6 +150,22 @@ describe('<LtDataTable>', () => {
     expect(document.querySelector('thead')!.className).not.toContain('sticky');
   });
 
+  it('fills its parent with maxHeight 100%', async () => {
+    // happy-dom measures 0, and without a height there is never a minimum to leave out
+    const measured = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({ height: 400 } as DOMRect);
+    await mount(table({ data: make(30), pageSize: 10 }));
+    expect(document.querySelector('table')!.parentElement!.parentElement!.style.minHeight).toBe('400px');
+    cleanup();
+    await mount(table({ data: make(30), maxHeight: '100%', pageSize: 10 }));
+    const box = document.querySelector('table')!.parentElement!;
+    expect(box.style.maxHeight).toBe('100%');
+    expect(box.parentElement!.className).toContain('flex-1');
+    // A fixed minimum would keep the table from shrinking with a smaller window
+    expect(box.parentElement!.style.minHeight).toBe('');
+    expect(box.parentElement!.parentElement!.className).toContain('h-full');
+    measured.mockRestore();
+  });
+
   it('shows a slot that appears later', async () => {
     const canEdit = ref(false);
     const page = defineComponent({ render: () => h(LtDataTable as never, { columns, data: make(1) }, { $stable: false, ...(canEdit.value ? { 'score-cell': () => h('i', 'edit') } : {}) } as never) });
@@ -179,6 +195,23 @@ describe('<LtDataTable>', () => {
     await settle();
     expect(text(document.querySelector('output'))).toBe('old-7');
     expect(all('tbody tr').map((row) => row.dataset.selected)).toEqual(['true']);
+  });
+
+  it('offers to try again only where that does something', async () => {
+    const refresh = vi.fn();
+    const page = (options: object) =>
+      defineComponent({
+        setup() {
+          const list = useLtList<Row>({ data: [], error: new Error('down'), ...options });
+          return () => h(LtDataTable as never, { columns, list });
+        },
+      });
+    await mount({ '/': page({}) });
+    expect(text(document.querySelector('[role=alert]'))).toBe('Die Daten konnten nicht geladen werden.');
+    cleanup();
+    await mount({ '/': page({ refresh }) });
+    button('Erneut versuchen').click();
+    expect(refresh).toHaveBeenCalledOnce();
   });
 
   it('passes the row to the slots of the page', async () => {

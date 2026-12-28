@@ -88,6 +88,7 @@ export function useLtList<T extends object>(options: LtListOptions<T>): LtList<T
 
   async function refresh(): Promise<void> {
     if (!options.fetch) {
+      await options.refresh?.();
       return;
     }
     running?.abort();
@@ -243,6 +244,7 @@ export function useLtList<T extends object>(options: LtListOptions<T>): LtList<T
   }
 
   return {
+    canRefresh: !!(options.fetch ?? options.refresh),
     clearSelection,
     error,
     isSelected: (row) => selection.value.has(keyOf(row)),

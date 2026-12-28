@@ -1235,6 +1235,13 @@ const columns: TableColumn<Member>[] = [
 `fetch` answers with `{ items, totalCount }`, as nest-server's `findAndCount` does. It runs in the browser
 after the page is mounted; the server renders the loading state. After a change, call `list.refresh()`.
 
+A page that loads its rows itself passes what it has:
+
+```ts
+const { data, error, refresh } = await useAsyncData('members', () => loadAllMembers());
+const list = useLtList<Member>({ data, error, refresh });
+```
+
 - **Every row needs a key**: `id`, or the property or function in `rowKey`. Without one the list throws,
   because a selection by position hits other rows after a reload.
 - **Sortable is what says `enableSorting: true`.** With `fetch`, only for columns the API can sort: the
@@ -1251,7 +1258,7 @@ after the page is mounted; the server renders the loading state. After a change,
 
 | `<LtDataTable>` | |
 |---|---|
-| Props | `columns`, `list` or `data` (with `rowKey`, `pageSize`, `loading`, `searchKeys`), `caption`, `labels`, `maxHeight` (the rows scroll, the header stays), `pageSizes`, `rowTo`, `searchable`, `selectable` |
+| Props | `columns`, `list` or `data` (with `rowKey`, `pageSize`, `loading`, `searchKeys`), `caption`, `labels`, `maxHeight` (the rows scroll, the header stays; `100%` fills the parent), `pageSizes`, `rowTo`, `searchable`, `selectable` |
 | Slots | `#<column>-cell`, `-header`, `-footer`, `#toolbar`, `#selection`, `#empty`, `#no-results`, `#error`, `#loading` |
 
 Defaults for the whole project go into `app.config.ts`. Texts are German or English through i18n; without

@@ -7,7 +7,7 @@
  * with Nuxt UI >= 4.13 (keyboard access to rows, `aria-sort`).
  */
 import type { TableColumn, TableRow } from '@nuxt/ui';
-import type { VNode } from 'vue';
+import type { Component, VNode } from 'vue';
 
 import type { LtList, LtListAppConfig, LtListLabels, LtListValueResolver } from '../../types/list';
 
@@ -29,6 +29,13 @@ import { isLtEmptyValue, ltValueAtPath } from '../../lib/list';
 const APP_BASE = 'http://lt-app.invalid';
 const SELECT_COLUMN = '__lt-select';
 
+/**
+ * For `h()`: with Nuxt's `experimental.typedPages`, `to` is a union of every route of the app, and
+ * `h(UButton, …)` / `h(ULink, …)` fail the type check in an app with many pages (TS2590).
+ */
+const ButtonComponent = UButton as unknown as Component;
+const LinkComponent = ULink as unknown as Component;
+
 const props = withDefaults(
   defineProps<{
     /** Name of the table for screen readers */
@@ -42,7 +49,7 @@ const props = withDefaults(
     list?: LtList<T>;
     /** Loading state for `data` */
     loading?: boolean;
-    /** Height (`60vh`) from which the rows scroll inside the table while the header stays visible. Default: the table grows with its rows */
+    /** Height (`60vh`) from which the rows scroll inside the table while the header stays visible. `100%` fills the parent, which needs a height of its own. Default: the table grows with its rows */
     maxHeight?: string;
     /** `@row-click`: a row was clicked or opened with Enter. A prop, so that rows only look clickable when something listens */
     onRowClick?: (payload: { event: Event; row: T }) => void;
@@ -155,7 +162,7 @@ const linkColumnId = computed(() => (props.rowTo && props.columns[0] ? columnId(
 
 function sortButton(column: AccessibleColumn, id: string, label: string): VNode {
   const active = list.value.sort.value?.column === id ? list.value.sort.value.direction : undefined;
-  return h(UButton, {
+  return h(ButtonComponent, {
     class: '-mx-2.5',
     color: 'neutral',
     label,
@@ -181,7 +188,7 @@ function rowTarget(row: T): string | undefined {
 function withRowLink(content: unknown, row: T): unknown {
   const to = rowTarget(row);
   // Not in the tab order: the row itself already is, and Enter opens it
-  return to ? h(ULink, { class: 'hover:underline', tabindex: -1, to }, { default: () => content }) : content;
+  return to ? h(LinkComponent, { class: 'hover:underline', tabindex: -1, to }, { default: () => content }) : content;
 }
 
 const tableColumns = computed<TableColumn<T>[]>(() => {
@@ -281,7 +288,10 @@ watch(
   },
   { immediate: true },
 );
-const minHeight = computed(() => (list.value.pageCount.value > 1 && fullHeight.value > 0 ? `${fullHeight.value}px` : undefined));
+/** `UTable` before 4.13 takes no readonly rows, and a vendored project type-checks this file with any version */
+const tableRows = computed(() => list.value.rows.value as T[]);
+const fillsParent = computed(() => props.maxHeight === '100%');
+const minHeight = computed(() => (!fillsParent.value && list.value.pageCount.value > 1 && fullHeight.value > 0 ? `${fullHeight.value}px` : undefined));
 
 // ============================================================================
 // Search
@@ -296,7 +306,7 @@ function clearSearch(): void {
 </script>
 
 <template>
-  <div class="flex w-full flex-col gap-3">
+  <div class="flex w-full flex-col gap-3" :class="{ 'h-full min-h-0': fillsParent }">
     <div v-if="searchable || $slots.toolbar" ref="toolbar" class="flex flex-wrap items-center gap-2">
       <UInput
         v-if="searchable"
@@ -324,17 +334,17 @@ function clearSearch(): void {
     <div v-if="list.error.value && list.state.value === 'ready'" class="flex flex-wrap items-center gap-3 text-sm text-error" role="alert">
       <slot name="error" :error="list.error.value" :retry="list.refresh">
         {{ texts.error }}
-        <UButton color="neutral" :label="texts.retry" size="sm" variant="outline" @click="list.refresh()" />
+        <UButton v-if="list.canRefresh" color="neutral" :label="texts.retry" size="sm" variant="outline" @click="list.refresh()" />
       </slot>
     </div>
 
-    <div ref="tableElement" :style="{ minHeight }">
+    <div ref="tableElement" :class="{ 'min-h-0 flex-1': fillsParent }" :style="{ minHeight }">
       <UTable
         v-model:row-selection="rowSelection"
         v-model:sorting="sorting"
         :caption="caption"
         :columns="tableColumns"
-        :data="list.rows.value"
+        :data="tableRows"
         :get-row-id="(row) => list.keyOf(row)"
         :loading="list.loading.value"
         :sorting-options="{ enableMultiSort: false, manualSorting: true }"
@@ -355,7 +365,7 @@ function clearSearch(): void {
           <div v-if="list.state.value === 'error'" class="flex flex-col items-center gap-3" role="alert">
             <slot name="error" :error="list.error.value" :retry="list.refresh">
               {{ texts.error }}
-              <UButton color="neutral" :label="texts.retry" size="sm" variant="outline" @click="list.refresh()" />
+              <UButton v-if="list.canRefresh" color="neutral" :label="texts.retry" size="sm" variant="outline" @click="list.refresh()" />
             </slot>
           </div>
           <div v-else-if="list.state.value === 'noResults'" class="flex flex-col items-center gap-3" role="status">
@@ -372,7 +382,8 @@ function clearSearch(): void {
     <div v-if="list.pageSize.value > 0 && (list.pageCount.value > 1 || pageSizes) && list.rows.value.length > 0" class="flex flex-wrap items-center justify-between gap-3">
       <span class="text-sm text-muted" role="status">{{ rangeText }}</span>
       <div class="flex flex-wrap items-center gap-3">
-        <USelect v-if="pageSizes" v-model="list.pageSize.value" :aria-label="texts.pageSize" :items="pageSizes" />
+        <!-- An own width: many projects make every select `w-full` in app.config, which pushed the pages into a second line -->
+        <USelect v-if="pageSizes" v-model="list.pageSize.value" :aria-label="texts.pageSize" class="w-20" :items="pageSizes" />
         <UPagination v-if="list.pageCount.value > 1" v-model:page="list.page.value" :items-per-page="list.pageSize.value" :total="list.total.value" />
       </div>
     </div>

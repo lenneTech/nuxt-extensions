@@ -25,7 +25,7 @@ import type { LtExtensionsModuleOptions, LtExtensionsPublicRuntimeConfig } from 
 
 // Module meta
 export const name = '@lenne.tech/nuxt-extensions';
-export const version = '4.1.6';
+export const version = '4.1.7';
 export const configKey = 'ltExtensions';
 
 // Default cookie names — re-exported from auth-state so consumers can read
