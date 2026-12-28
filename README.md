@@ -118,6 +118,8 @@ nuxt-extensions release it pins.
 - **Transition Components** - Ready-to-use Vue transition wrappers
 - **i18n Support** - English and German translations (works without i18n too)
 - **security.txt** - Opt-in RFC 9116 file that never expires between deployments
+- **Compression** - Brotli and gzip for public pages and the built JS and CSS, on by default
+- **Image variants** - `srcset` and smaller image URLs for nest-server's `file.imageVariants`
 - **Auto-imports** - All composables and components are auto-imported
 - **Pre-hydration input preservation** - text typed before hydration is kept, not erased
 - **Form label repair** - restores `<label for>` associations that hydration breaks
@@ -246,6 +248,17 @@ export default defineNuxtConfig({
     ai: {
       enabled: true,                // Enable AI composables / auto-imports
       basePath: '/ai',              // Must match the nest-server AI controller
+    },
+
+    // Compression of server-rendered pages (see "Compression" below)
+    htmlCompression: {
+      enabled: true,
+      excludePaths: [],             // More areas never compressed, on top of /app, /admin, /auth
+    },
+
+    // Image widths the API offers (nest-server `file.imageVariants.widths`; must match)
+    imageVariants: {
+      widths: [160, 320, 640, 960, 1280, 1920],
     },
 
     // security.txt at /.well-known/security.txt (see "security.txt" below)
@@ -476,6 +489,41 @@ How it behaves:
 - **Never prerendered.** The route is excluded from prerendering, so `Expires` is not frozen at
   build time. A fully static site (`nuxt generate`) has no server to answer it at all. The module
   warns about that at build time.
+
+## Compression
+
+Neither Nuxt nor many reverse proxies compress by default. In a production build that runs its own
+Node server (Nitro presets `node-server`, `node-cluster`, `node-listener`) the module therefore:
+
+- sets **`nitro.compressPublicAssets`** to Brotli and gzip, for the built JS and CSS. A value of your
+  own, `false` included, wins.
+- compresses the **HTML of public pages** per request, with the encoding the browser accepts. A page
+  from the `swr` / `isr` cache is compressed too. Error pages are not.
+
+Other presets (static, serverless, edge) and development are left alone.
+
+**Only pages without a secret are compressed.** The size of a compressed answer can reveal its
+content (BREACH). These always go out uncompressed:
+
+- everything below `/app`, `/admin` and `/auth`, also behind a language prefix (`/de/auth/login`)
+- a request with a session, token or CSRF cookie, or with an `Authorization` header (a stage behind
+  Basic Auth therefore shows no compression)
+- an address whose query carries a token, a secret or a code (`?token=…`)
+
+**Add what the module cannot know:** a page elsewhere that shows personal data or carries a token in
+its path belongs in `excludePaths`.
+
+```ts
+export default defineNuxtConfig({
+  ltExtensions: {
+    htmlCompression: { excludePaths: ['/account', '/invite'] },
+  },
+});
+```
+
+`NUXT_LT_EXTENSIONS_HTML_COMPRESSION_ENABLED=false` switches it off for a stage without a rebuild. A
+response with `Cache-Control: no-transform` or a `Content-Encoding` of its own is not touched, so a
+project that already compresses its pages keeps doing so.
 
 ## Usage
 
@@ -1067,6 +1115,37 @@ The two link helpers return the URL the browser uses, during SSR too: they never
 server-only `NUXT_API_URL`, and server and browser render the same `src`. Only the request
 `getFileInfo()` makes on the server goes to the server-side API URL.
 
+**Images in the size they are shown.** With `file.imageVariants` on the API (nest-server 12.24.1 or later,
+off by default), `getImageUrl(id, width)` and `getImageSrcset(id, { maxWidth })` point at
+smaller WebP versions of a stored image:
+
+```vue
+<script setup lang="ts">
+const { getImageSrcset, getImageUrl } = useLtFile();
+</script>
+
+<template>
+  <img
+    :src="getImageUrl(image.id, 960)"
+    :srcset="getImageSrcset(image.id, { maxWidth: image.width })"
+    sizes="(min-width: 1024px) 50vw, 100vw"
+    :width="image.width"
+    :height="image.height"
+    alt=""
+  />
+</template>
+```
+
+- The API answers a width outside its list with 400. `getImageUrl()` therefore takes the next larger
+  offered width. If the project changes `file.imageVariants.widths` on the API, set the same list as
+  `ltExtensions.imageVariants.widths`.
+- The stored image can come back for an offered width too: from an API without image variants, for a
+  very tall image, or while the API is busy. Always set `width` and `height`, never rely on the
+  width in the URL.
+- `width` and `height` reserve the space, so the page does not jump while the image loads. Give the
+  one large image at the top `fetchpriority="high"`, and everything below the fold `loading="lazy"`.
+- On the API, set `file.downloadCaching` to `'revalidate'` for images; its default is `no-store`.
+
 ### Transition Components
 
 ```vue
@@ -1498,7 +1577,7 @@ The package works **with or without** `@nuxtjs/i18n`:
 | `useLtAuthClient()` | Direct access to the Better-Auth client singleton (`twoFactor.*`, `admin.*`, `passkey`, `signIn.social`) |
 | `useLtErrorTranslation()` | Translate backend error codes to user-friendly messages |
 | `useLtTusUpload()` | TUS protocol file uploads with pause/resume |
-| `useLtFile()` | File utilities (size formatting, URLs) |
+| `useLtFile()` | File utilities (size formatting, URLs, smaller image versions) |
 | `useLtShare()` | Web Share API with clipboard fallback |
 | `useSystemSetup()` | First admin creation: setup status, HTTP-setup release + token (nest-server >= 12.4.0) |
 | `useLtAi()` | One-shot `prompt()` + streaming `promptStream()` for the nest-server AI module |

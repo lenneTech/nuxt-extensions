@@ -165,3 +165,41 @@ describe('useLtFile against the API', () => {
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([`${API}/files/info/${id}`, `http://api.internal:3000/files/info/${id}`]);
   });
 });
+
+describe('useLtFile image variants', () => {
+  const configure = (widths?: number[]) => setStubRuntimeConfig({ public: { apiUrl: 'https://api.example.com', ltExtensions: { imageVariants: { widths }, tus: { defaultEndpoint: '/tus' } } } });
+
+  it.each([
+    [1, 160],
+    [160, 160],
+    [161, 320],
+    [700, 960],
+    [5000, 1920],
+  ])('asks for %i px with an offered width (%i), the API refuses any other', (width, offered) => {
+    configure();
+    expect(useLtFile().getImageUrl('abc', width)).toBe(`https://api.example.com/files/id/abc?w=${offered}`);
+  });
+
+  it('uses the widths of the project, in any order', () => {
+    configure([800, 400]);
+    expect(useLtFile().getImageUrl('abc', 401)).toMatch(/\?w=800$/);
+    expect(useLtFile().getImageSrcset('abc')).toBe('https://api.example.com/files/id/abc?w=400 400w, https://api.example.com/files/id/abc?w=800 800w');
+  });
+
+  it('lists a width given twice once', () => {
+    configure([800, 400, 800]);
+
+    expect(useLtFile().getImageSrcset('abc')).toBe('https://api.example.com/files/id/abc?w=400 400w, https://api.example.com/files/id/abc?w=800 800w');
+  });
+
+  it('falls back to the default widths for a list without a usable width', () => {
+    configure([0, -1, 1.5]);
+    expect(useLtFile().getImageUrl('abc', 10)).toMatch(/\?w=160$/);
+  });
+
+  it('lists no version larger than the stored image, and never nothing', () => {
+    configure();
+    expect(useLtFile().getImageSrcset('abc', { maxWidth: 700 }).match(/\d+w/g)).toEqual(['160w', '320w', '640w']);
+    expect(useLtFile().getImageSrcset('abc', { maxWidth: 90 }).match(/\d+w/g)).toEqual(['160w']);
+  });
+});

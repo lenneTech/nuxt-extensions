@@ -8,13 +8,14 @@
 import { addComponent, addImports, addPlugin, addRouteMiddleware, addServerHandler, createResolver, defineNuxtModule, tryResolveModule } from '@nuxt/kit';
 import { pathToFileURL } from 'node:url';
 
+import { isNodeServerPreset } from './runtime/server/lib/node-server-preset';
 import { SECURITY_TXT_DEFAULT_CONTACT, SECURITY_TXT_DEFAULT_LANGUAGES, SECURITY_TXT_DEFAULT_VALID_DAYS, SECURITY_TXT_PATH } from './runtime/server/lib/security-txt';
 import { resolveLtTenantOptions } from './runtime/lib/tenant-options';
 import type { LtExtensionsModuleOptions, LtExtensionsPublicRuntimeConfig } from './runtime/types';
 
 // Module meta
 export const name = '@lenne.tech/nuxt-extensions';
-export const version = '4.1.4';
+export const version = '4.1.5';
 export const configKey = 'ltExtensions';
 
 // Default cookie names — re-exported from auth-state so consumers can read
@@ -55,6 +56,10 @@ const defaultOptions: LtExtensionsModuleOptions = {
     defaultLocale: 'de',
   },
   formLabelAssociation: {
+    enabled: true,
+  },
+  // No default list for `excludePaths`: `defu` would append it to the project's own (see securityTxt)
+  htmlCompression: {
     enabled: true,
   },
   i18n: {
@@ -102,6 +107,7 @@ export default defineNuxtModule<LtExtensionsModuleOptions>({
       },
       errorTranslation: { ...defaultOptions.errorTranslation, ...options.errorTranslation },
       formLabelAssociation: { ...defaultOptions.formLabelAssociation, ...options.formLabelAssociation },
+      htmlCompression: { ...defaultOptions.htmlCompression, ...options.htmlCompression },
       i18n: { ...defaultOptions.i18n, ...options.i18n },
       preHydrationInput: { ...defaultOptions.preHydrationInput, ...options.preHydrationInput },
       securityTxt: { ...defaultOptions.securityTxt, ...options.securityTxt },
@@ -230,6 +236,10 @@ export default defineNuxtModule<LtExtensionsModuleOptions>({
         enabled: resolvedOptions.formLabelAssociation?.enabled ?? true,
         maxRepairMs: resolvedOptions.formLabelAssociation?.maxRepairMs ?? 1500,
         observeDeferred: resolvedOptions.formLabelAssociation?.observeDeferred ?? true,
+      },
+      imageVariants: {
+        // The default list lives in `useLtFile()`: here `defu` would append to the project's own
+        widths: options.imageVariants?.widths ?? [],
       },
       preHydrationInput: {
         enabled: resolvedOptions.preHydrationInput?.enabled ?? true,
@@ -434,6 +444,32 @@ export default defineNuxtModule<LtExtensionsModuleOptions>({
             'Serve it with a server build, or place a static file yourself and keep its Expires current.',
         );
       }
+    }
+
+    // =========================================================================
+    // Compression
+    // =========================================================================
+    // Neither Nuxt nor most reverse proxies compress by default, so pages and bundles went out at
+    // full size. Decided in `nitro:init`, the first place that knows the preset: a serverless or edge
+    // platform compresses itself, and some of them would break a binary HTML body.
+    if (!nuxt.options.dev) {
+      const htmlCompression = resolvedOptions.htmlCompression;
+      (nuxt.options.runtimeConfig as any).ltExtensions = {
+        ...(nuxt.options.runtimeConfig as any).ltExtensions,
+        htmlCompression: { enabled: htmlCompression.enabled !== false, excludePaths: htmlCompression.excludePaths ?? [] },
+      };
+
+      nuxt.hook('nitro:init', (nitro) => {
+        if (nitro.options.static || !isNodeServerPreset(nitro.options.preset)) return;
+        // Brotli and gzip files next to the built JS and CSS. Nitro's default is `false`, so whether the
+        // project decided is only visible in its own configuration.
+        if (nuxt.options.nitro?.compressPublicAssets === undefined && !nitro.options.compressPublicAssets) {
+          nitro.options.compressPublicAssets = { brotli: true, gzip: true };
+        }
+        if (htmlCompression.enabled !== false) {
+          nitro.options.plugins.push(resolve('./runtime/server/plugins/html-compression'));
+        }
+      });
     }
 
     // Transpile runtime directory and tus-js-client (ESM compatibility)

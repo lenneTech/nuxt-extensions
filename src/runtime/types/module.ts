@@ -175,8 +175,12 @@ export interface LtExtensionsModuleOptions {
   errorTranslation?: LtErrorTranslationModuleOptions;
   /** Form label association repair configuration */
   formLabelAssociation?: LtFormLabelAssociationOptions;
+  /** Compression of server-rendered pages */
+  htmlCompression?: LtHtmlCompressionOptions;
   /** i18n configuration */
   i18n?: LtI18nModuleOptions;
+  /** Smaller versions of images on the API (`useLtFile().getImageUrl()` / `getImageSrcset()`) */
+  imageVariants?: LtImageVariantsOptions;
   /** Pre-hydration input preservation configuration */
   preHydrationInput?: LtPreHydrationInputOptions;
   /** security.txt (RFC 9116) at `/.well-known/security.txt` */
@@ -187,6 +191,44 @@ export interface LtExtensionsModuleOptions {
   tenant?: boolean | LtTenantModuleOptions;
   /** TUS upload module configuration */
   tus?: LtTusModuleOptions;
+}
+
+/**
+ * Compression of server-rendered HTML (Brotli or gzip, as the browser accepts) in a production
+ * build that runs its own Node server.
+ *
+ * Only pages without a secret are compressed, because the size of a compressed answer can reveal
+ * its content (BREACH). Never compressed: `/app`, `/admin`, `/auth` (also behind a language prefix),
+ * a request with a session or token cookie or an `Authorization` header, and an address whose query
+ * carries a token or a code.
+ *
+ * Both values can be overridden per stage without a rebuild:
+ * `NUXT_LT_EXTENSIONS_HTML_COMPRESSION_ENABLED`, `…_EXCLUDE_PATHS` (a JSON array). `enabled: false`
+ * in the configuration leaves the code out of the build; the variable cannot bring it back.
+ *
+ * The built JS and CSS files are Nitro's own option, `nitro.compressPublicAssets`; the module turns
+ * it on when the project does not set it.
+ */
+export interface LtHtmlCompressionOptions {
+  /** Compress public pages. Defaults to `true`. */
+  enabled?: boolean;
+  /**
+   * More areas that are never compressed, e.g. `['/account']`, each with everything below it. Name
+   * every page here that shows personal data or a token without a session cookie. Added to the
+   * built-in areas, never instead of them. Defaults to `[]`.
+   */
+  excludePaths?: string[];
+}
+
+/**
+ * Smaller versions of images, which nest-server creates with `file.imageVariants` (off by default).
+ */
+export interface LtImageVariantsOptions {
+  /**
+   * Widths in pixels the API offers. MUST match `file.imageVariants.widths` on the API: it answers
+   * any other width with 400. Defaults to nest-server's own default, `[160, 320, 640, 960, 1280, 1920]`.
+   */
+  widths?: number[];
 }
 
 /**
@@ -417,6 +459,10 @@ export interface LtExtensionsPublicRuntimeConfig {
       enabled: boolean;
       maxRepairMs: number;
       observeDeferred: boolean;
+    };
+    imageVariants: {
+      /** Empty: nest-server's default widths */
+      widths: number[];
     };
     preHydrationInput: {
       enabled: boolean;

@@ -24,11 +24,13 @@
  *   --keep  leave the temp project in place for inspection
  */
 import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { get } from "node:http";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { brotliDecompressSync } from "node:zlib";
 
 import { describeCommandFailure, runCommandSync } from "./lib/run-command.mjs";
 
@@ -66,9 +68,9 @@ function freePort() {
 
 /**
  * Start the built Nitro server of the consumer with an internal NUXT_API_URL and a public
- * NUXT_PUBLIC_API_URL, fetch `/`, stop the server. Gives up after 30 s.
+ * NUXT_PUBLIC_API_URL, fetch `/`, run `inspect` against it, stop the server. Gives up after 30 s.
  */
-async function renderOnBuiltServer(projectDir) {
+async function renderOnBuiltServer(projectDir, inspect) {
   const port = await freePort();
   const server = spawn(process.execPath, [join(projectDir, ".output", "server", "index.mjs")], {
     cwd: projectDir,
@@ -95,7 +97,8 @@ async function renderOnBuiltServer(projectDir) {
       }
       try {
         const response = await fetch(`http://127.0.0.1:${port}/`);
-        return { html: await response.text(), log, status: response.status };
+        const html = await response.text();
+        return { html, log, problems: await inspect(`http://127.0.0.1:${port}`, html), status: response.status };
       } catch (error) {
         lastError = error;
         await new Promise((wait) => setTimeout(wait, 250));
@@ -105,6 +108,62 @@ async function renderOnBuiltServer(projectDir) {
   } finally {
     server.kill();
   }
+}
+
+/** The status, headers and raw (undecoded) body of a request; `fetch` would decode it. */
+function rawGet(url, headers = {}) {
+  return new Promise((resolveResponse, reject) => {
+    get(url, { headers }, (response) => {
+      const chunks = [];
+      response.on("data", (chunk) => chunks.push(chunk));
+      response.on("end", () =>
+        resolveResponse({ body: Buffer.concat(chunks), headers: response.headers, status: response.statusCode }),
+      );
+    }).on("error", reject);
+  });
+}
+
+/**
+ * Compression on the real server. The unit tests call the plugin directly; only this shows that the
+ * module registers it in a build, that Nitro runs it, and that the built files were compressed.
+ */
+async function compressionProblems(origin, html) {
+  const problems = [];
+  const accept = { "accept-encoding": "br, gzip" };
+  const expect = (label, response, encoding) => {
+    if (response.headers["content-encoding"] !== encoding) {
+      problems.push(`${label}: content-encoding ${response.headers["content-encoding"]}, expected ${encoding}`);
+    }
+  };
+
+  const page = await rawGet(`${origin}/`, accept);
+  expect("public page", page, "br");
+  if (page.headers["content-encoding"] === "br" && !brotliDecompressSync(page.body).toString("utf8").includes("smoke")) {
+    problems.push("public page: the decoded body is not the page");
+  }
+  expect("public page, gzip only", await rawGet(`${origin}/`, { "accept-encoding": "gzip, br;q=0" }), "gzip");
+  expect("cached page (swr), first request", await rawGet(`${origin}/?cached`, accept), "br");
+  expect("cached page (swr), from the cache", await rawGet(`${origin}/?cached`, accept), "br");
+  // BREACH: nothing that belongs to a visitor
+  expect("page for a signed-in visitor", await rawGet(`${origin}/`, { ...accept, cookie: "iam.session_token=x" }), undefined);
+  expect("page with a token in the link", await rawGet(`${origin}/?token=x`, accept), undefined);
+
+  // A server route that fetches a page of its own app reads the body as text, without decoding it
+  const embedded = await rawGet(`${origin}/embed`, accept);
+  if (!embedded.body.toString("utf8").includes("smoke")) {
+    problems.push(`internal request: the page arrived as ${JSON.stringify(embedded.body.toString("utf8").slice(0, 80))}`);
+  }
+
+  // The error page is rendered through an internal request too
+  const failed = await rawGet(`${origin}/?fail`, { ...accept, accept: "text/html" });
+  if (failed.status !== 418 || !failed.body.toString("utf8").includes("<html")) {
+    problems.push(`error page: status ${failed.status}, body ${JSON.stringify(failed.body.toString("utf8").slice(0, 80))}`);
+  }
+
+  const script = /\/_nuxt\/[\w-]+\.js/.exec(html)?.[0];
+  if (script) expect(`built file ${script}`, await rawGet(`${origin}${script}`, accept), "br");
+  else problems.push("no built script found in the HTML");
+  return problems;
 }
 
 function run(cmd, args, cwd, label) {
@@ -168,7 +227,13 @@ try {
   );
   writeFileSync(
     join(dir, "nuxt.config.ts"),
-    `export default defineNuxtConfig({ modules: ['${pkg.name}'], ltExtensions: { auth: { enabled: true }, ai: { enabled: true } } })\n`,
+    `export default defineNuxtConfig({ modules: ['${pkg.name}'], ltExtensions: { auth: { enabled: true }, ai: { enabled: true } }, routeRules: { '/': { swr: 60 } } })\n`,
+  );
+  // Asks its own app for a page with an Accept-Encoding, as a route that copies the headers does
+  mkdirSync(join(dir, "server", "routes"), { recursive: true });
+  writeFileSync(
+    join(dir, "server", "routes", "embed.get.ts"),
+    "import { defineEventHandler } from 'h3';\n\nexport default defineEventHandler(async (event) => (await event.fetch('/?embed', { headers: { 'accept-encoding': 'br' } })).text());\n",
   );
   // Rendered by the built server below with an internal NUXT_API_URL (see renderOnBuiltServer):
   // every API URL this page puts into HTML must carry the public address. The AI status request
@@ -179,11 +244,12 @@ try {
       '<script setup lang="ts">',
       "// From #imports, which holds exactly what the module registered: the typecheck below only",
       "// sees the files it includes, not the global auto-import declarations.",
-      "import { buildLtPublicApiUrl, useLtAiStatus, useLtFile } from '#imports';",
+      "import { buildLtPublicApiUrl, createError, useLtAiStatus, useLtFile, useRoute } from '#imports';",
       "",
       "const file = useLtFile();",
       "const avatar = buildLtPublicApiUrl('/users/1/avatar');",
       "await useLtAiStatus().load();",
+      "if ('fail' in useRoute().query) throw createError({ fatal: true, statusCode: 418 });",
       "</script>",
       "",
       "<template>",
@@ -191,6 +257,9 @@ try {
       "    <img alt=\"\" :src=\"file.getFileUrl('abc')\">",
       "    <a :href=\"file.getDownloadUrl('abc', 'report.pdf')\">download</a>",
       '    <img alt="" :src="avatar">',
+      "    <img alt=\"\" :src=\"file.getImageUrl('abc', 600)\" :srcset=\"file.getImageSrcset('abc')\">",
+      // Above the size from which a page is compressed (1 KB)
+      '    <p>{{ "filler ".repeat(300) }}</p>',
       "    <span>smoke</span>",
       "  </div>",
       "</template>",
@@ -324,14 +393,13 @@ try {
   // shipped `http://api:3000/...` to every visitor, broken in production only (2026-11-11).
   // test/ssr-api-url-in-html.test.ts covers the same in `check`; this renders through a real server.
   console.log("[consumer-build] rendering the page on the built server with an internal NUXT_API_URL…");
-  const { status, html, log } = await renderOnBuiltServer(dir);
-  const problems = [];
+  const { status, html, log, problems = [] } = await renderOnBuiltServer(dir, compressionProblems);
   if (status !== 200) problems.push(`the page answered ${status}, expected 200`);
   if (html.includes(SSR_INTERNAL_HOST)) {
     const at = html.indexOf(SSR_INTERNAL_HOST);
     problems.push(`the HTML contains the server-only NUXT_API_URL: …${html.slice(Math.max(0, at - 80), at + 80)}…`);
   }
-  for (const expected of [`${SSR_PUBLIC_API}/files/id/abc`, `${SSR_PUBLIC_API}/users/1/avatar`]) {
+  for (const expected of [`${SSR_PUBLIC_API}/files/id/abc`, `${SSR_PUBLIC_API}/users/1/avatar`, `${SSR_PUBLIC_API}/files/id/abc?w=640`]) {
     if (!html.includes(expected)) problems.push(`the HTML lacks the public URL ${expected}`);
   }
   if (problems.length > 0) {

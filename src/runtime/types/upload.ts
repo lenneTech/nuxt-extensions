@@ -149,6 +149,17 @@ export interface UseLtFileReturn {
   getFileInfo: (id: string | undefined) => Promise<LtFileInfo | null | string>;
   /** URL of a file by ID (nest-server `GET /files/id/:id`) */
   getFileUrl: (id: string) => string;
+  /**
+   * `srcset` with every width the API offers, up to `maxWidth` (the stored image's own width, when
+   * known). Pair it with `sizes`, `width` and `height`.
+   */
+  getImageSrcset: (id: string, options?: { maxWidth?: number }) => string;
+  /**
+   * URL of an image by ID in a smaller version (`GET /files/id/:id?w=`). `width` is the width needed
+   * in pixels; the next larger width the API offers is used. An API without image variants ignores
+   * it and answers with the stored image.
+   */
+  getImageUrl: (id: string, width: number) => string;
   /** Check if a string is a valid MongoDB ObjectId */
   isValidMongoID: (id: string) => boolean;
 }

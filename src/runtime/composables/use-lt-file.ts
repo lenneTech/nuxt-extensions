@@ -12,6 +12,9 @@ import type { LtFileInfo, UseLtFileReturn } from '../types';
 import { useRuntimeConfig } from '#imports';
 import { resolveLtApiBaseUrl, resolveLtPublicApiBaseUrl, warnMissingLtApiUrl } from '../lib/auth-state';
 
+/** The widths nest-server offers unless its `file.imageVariants.widths` says otherwise. */
+const LT_IMAGE_WIDTHS = [160, 320, 640, 960, 1280, 1920];
+
 /** `https:` and friends, or protocol-relative `//host`: a file base that names its own origin. */
 const ABSOLUTE_URL = /^(?:[a-z][a-z\d+.-]*:|\/\/)/i;
 
@@ -144,6 +147,48 @@ export function useLtFile(): UseLtFileReturn {
   }
 
   /**
+   * Widths the API offers, ascending. Anything else than a list of positive integers counts as not
+   * set: the API answers an unknown width with 400, so a wrong list breaks the images.
+   */
+  function getImageWidths(): number[] {
+    const configured = (config.public.ltExtensions?.imageVariants?.widths ?? []).filter((width) => Number.isInteger(width) && width > 0);
+    return configured.length > 0 ? [...new Set(configured)].sort((a, b) => a - b) : LT_IMAGE_WIDTHS;
+  }
+
+  /**
+   * Get the URL of an image in a smaller version (nest-server `file.imageVariants`).
+   *
+   * The API answers a width outside its list with 400, so the next larger offered width is used,
+   * and the largest one when none is large enough.
+   *
+   * @param id - The file ID
+   * @param width - The width needed, in pixels
+   * @returns The image URL
+   */
+  function getImageUrl(id: string, width: number): string {
+    const widths = getImageWidths();
+    return `${getFileUrl(id)}?w=${widths.find((offered) => offered >= width) ?? widths.at(-1)}`;
+  }
+
+  /**
+   * Get the `srcset` of an image, from which the browser takes the width it needs.
+   *
+   * @param id - The file ID
+   * @param options - Options
+   * @param options.maxWidth - Width of the stored image. Larger versions do not exist, and the
+   *   browser would choose them by a width they do not have. The smallest one is always listed.
+   * @returns The `srcset` value
+   */
+  function getImageSrcset(id: string, options: { maxWidth?: number } = {}): string {
+    const widths = getImageWidths();
+    const { maxWidth = Infinity } = options;
+    return widths
+      .filter((width, index) => index === 0 || width <= maxWidth)
+      .map((width) => `${getImageUrl(id, width)} ${width}w`)
+      .join(', ');
+  }
+
+  /**
    * Format bytes to human readable string
    *
    * @param bytes - Number of bytes
@@ -177,6 +222,8 @@ export function useLtFile(): UseLtFileReturn {
     getDownloadUrl,
     getFileInfo,
     getFileUrl,
+    getImageSrcset,
+    getImageUrl,
     isValidMongoID,
   };
 }

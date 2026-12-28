@@ -6,6 +6,34 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 the scheme in the README section "Versioning": MAJOR is the Nuxt major, MINOR is a change you have
 to act on when you update, PATCH is a fix or addition you can take as it is.
 
+## [4.1.5] - 2026-12-28
+
+Nothing to configure when you update. One thing to check: a page that shows personal data or a token,
+is reachable without a session cookie and lies outside `/app`, `/admin` and `/auth` (for example
+`/invite/<token>`) belongs in `htmlCompression.excludePaths`. Pages for signed-in visitors are recognised.
+
+### Added
+
+- **Delivered pages are compressed.** On a Node server, public pages go out as Brotli or gzip, and the
+  built JS and CSS files are compressed during the build. Up to now both went out at full size unless a
+  reverse proxy compressed them. A page that belongs to a visitor stays uncompressed, because the size of
+  a compressed answer can reveal its content (BREACH): a session, token or CSRF cookie, an
+  `Authorization` header, a token in the query, `/app`, `/admin` and `/auth`. A project that compresses
+  itself or sets `nitro.compressPublicAssets` keeps its setting. Turn it off with
+  `ltExtensions.htmlCompression.enabled: false`. README, "Compression".
+- **`useLtFile().getImageUrl(id, width)` and `getImageSrcset(id, { maxWidth })`** point at smaller
+  versions of an image, which nest-server 12.24.1 creates with `file.imageVariants` (off by default). An
+  older API answers with the stored image. The offered widths are set in `ltExtensions.imageVariants.widths`.
+
+### Changed
+
+- The auth middleware pattern in `CLAUDE.md` lets unknown addresses through to the 404 page instead of
+  sending them to the login. If your middleware guards every address, add the same line.
+- Built and tested against better-auth and `@better-auth/passkey` 1.7.32, the version nest-server 12.24.1
+  uses. The peer range stays `>=1.7.16 <1.8.0`.
+- Development dependencies: vue-tsc 3.4.5; in the build tooling tar 8.2.1, minimatch 11.0.27. The runtime
+  dependency is unchanged.
+
 ## [4.1.4] - 2026-12-24
 
 Nothing to do when you update. Dependency maintenance, no change to the module's code.

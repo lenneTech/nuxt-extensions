@@ -13,7 +13,7 @@ src/
 │   ├── lib/               # Library exports (auth-client, auth-state, ai)
 │   ├── middleware/        # Route middleware (system setup)
 │   ├── plugins/           # Nuxt plugins (auth interceptor, error translation, config check)
-│   ├── server/            # Nitro code: the opt-in security.txt route (auth talks to the backend directly, no proxy)
+│   ├── server/            # Nitro code: the opt-in security.txt route and the HTML compression (auth talks to the backend directly, no proxy)
 │   ├── testing/           # Playwright test helpers
 │   ├── types/             # TypeScript type definitions
 │   └── utils/             # Auto-imported utility functions
@@ -29,7 +29,7 @@ src/
 | `useLtAuthClient()` | Raw Better Auth client access (`twoFactor.*`, `admin.*`, `passkey`, `signIn.social`) |
 | `useSystemSetup()` | First-admin setup flow: status, HTTP-setup release + setup token (nest-server >= 12.4.0) |
 | `useLtTusUpload()` | TUS resumable file uploads |
-| `useLtFile()` | File utilities (size formatting; file links on the API, the public URL also during SSR) |
+| `useLtFile()` | File utilities (size formatting; file links on the API, the public URL also during SSR; `getImageUrl()` / `getImageSrcset()` for nest-server's `file.imageVariants`) |
 | `useLtShare()` | Web Share API with clipboard fallback |
 | `useLtErrorTranslation()` | Translate backend error codes |
 
@@ -95,6 +95,13 @@ export default defineNuxtConfig({
       basePath: '/sync',             // Must match the nest-server sync module
     },
     tenant: false,                   // opt-in: true or { headerName, cookieName, mineEndpoint, roleHierarchy }
+    htmlCompression: {
+      enabled: true,                 // Brotli/gzip for public pages on a Node server
+      excludePaths: [],              // more areas never compressed, on top of /app, /admin, /auth
+    },
+    imageVariants: {
+      widths: [160, 320, 640, 960, 1280, 1920],  // must match file.imageVariants.widths on the API
+    },
     formLabelAssociation: {
       enabled: true,                 // repair <label for> broken by an SSR/client useId() divergence
       maxRepairMs: 1500,             // how long to keep repairing deferred subtrees
@@ -514,6 +521,11 @@ On session re-validation (`validateSession()` at app init / hard reload, and the
 ```typescript
 // CORRECT — read-only check, no cookie mutation
 export default defineNuxtRouteMiddleware((to) => {
+  // An unknown address is a 404, not a page to sign in for. Without this line a middleware that
+  // guards everything sends it to the login page, and no visitor or crawler ever sees a 404.
+  // Areas behind the login still redirect, so they do not reveal which addresses exist.
+  if (to.matched.length === 0 && !/^\/(?:admin|app)(?:\/|$)/.test(to.path)) return;
+
   if (import.meta.client) {
     const cookie = document.cookie.split('; ').find(r => r.startsWith('lt-auth-state='));
     if (cookie) {
@@ -899,6 +911,29 @@ fields at `app:beforeMount` and restores them at `app:mounted`, dispatching a sy
   (TS2322), unseen here because npm mode never type-checks this file. The object is typed against
   `LtExtensionsPublicRuntimeConfig['ltExtensions']` and handed over with `Object.assign`
   (`test/vendored-core.test.ts`).
+
+## Compression
+
+`runtime/server/plugins/html-compression.ts` compresses server-rendered pages, and the module sets
+`nitro.compressPublicAssets` when the project does not. Rules: `runtime/server/lib/html-compression.ts`,
+tested in `test/html-compression.test.ts`; `check:consumer` (part of `release`) proves it on the built server.
+
+- **Never compress a page that belongs to a visitor (BREACH).** Session, token or CSRF cookie,
+  `Authorization`, a token in the query, `/app`, `/admin`, `/auth`: uncompressed. In a project, a page
+  with personal data or a token outside of that goes into `htmlCompression.excludePaths`.
+- **The auth state is judged by content, not by name.** `useLtAuth()` writes `lt-auth-state` with
+  `user: null` for anonymous visitors too.
+- **On `beforeResponse`, never on `render:response`.** An `swr` / `isr` route renders inside Nitro's
+  cache, without `Accept-Encoding` and cookies, and the body is stored as JSON.
+- **Only a real `ServerResponse`.** A server route that fetches a page of its own app reads the body
+  without decoding it.
+- **Node server presets only, decided in `nitro:init`.** Earlier the preset is not known; serverless
+  and edge platforms compress themselves, and some of them turn a binary HTML body into text.
+- **No list defaults for `excludePaths` or `imageVariants.widths` in `defaultOptions`** (`defu`
+  concatenates, see security.txt).
+
+**Image widths:** nest-server answers a `?w=` outside its list with 400, so `getImageUrl()` rounds up
+to an offered width. Never build `?w=` by hand.
 
 ## Transition Components and Tailwind 4
 
