@@ -32,8 +32,8 @@ Reusable Nuxt 4 composables, components, and Better-Auth integration for lenne.t
 | `better-auth` | `>=1.7.16 <1.8.0` | **required peer** — pin it, see below |
 | `@better-auth/passkey` | `>=1.7.16 <1.8.0` | optional peer, passkey/WebAuthn only |
 | `tus-js-client` | `>=4.0.0` | optional peer, resumable uploads only |
-| `@nuxt/ui` | `>=3.0.0` | optional peer: toasts of `showErrorToast` and the auth flows; without it they go to the console |
-| `tailwindcss` | `>=4.0.0` | optional peer, `LtTransition*` components only (Tailwind 4 class syntax, see "Transition Components") |
+| `@nuxt/ui` | `>=3.0.0` | optional peer: toasts of `showErrorToast` and the auth flows; without it they go to the console. `<LtDataTable>` needs `>=4.13.0`, `useLtConfirm()` and the dialog of `useLtUnsavedChanges()` `>=4.0.0` |
+| `tailwindcss` | `>=4.0.0` | optional peer, for the components (Tailwind 4 class syntax, see "Transition Components") |
 | `@lenne.tech/nest-server` | `>= 11.37.0` | **only if you use the backend** — see the lock-step rule |
 
 **Why `better-auth` is pinned to one minor line, and why you must not widen it:**
@@ -115,6 +115,8 @@ nuxt-extensions release it pins.
 - **Cookie session by default** - JWT mode only when the API opts in (`jwt: true` in `/features`)
 - **TUS File Upload** - Resumable uploads with pause/resume
 - **Offline Sync** - Read and write offline, reconcile with the nest-server sync module (opt-in)
+- **Lists and tables** - search, sort, paging, selection and error states in the browser or on the API
+- **Confirm dialog and unsaved changes** - ask before an action, and before input is lost
 - **Transition Components** - Ready-to-use Vue transition wrappers
 - **i18n Support** - English and German translations (works without i18n too)
 - **security.txt** - Opt-in RFC 9116 file that never expires between deployments
@@ -1194,6 +1196,122 @@ anyway, and Tailwind ignores a `@source` path that does not exist, so the line c
 switch to vendor mode. Without it, a transition whose classes the app does not use elsewhere runs
 without its duration or easing.
 
+### Lists and Tables
+
+`<LtDataTable>` is Nuxt UI's `UTable` plus what every list needs: search, sort, paging, a selection and
+separate states for loading, no data, no results and errors. It needs Nuxt UI 4.13 or newer and the
+`@source` line from "Transition Components". An app that does not use it downloads none of it.
+
+All rows are in the browser:
+
+```vue
+<LtDataTable :columns="columns" :data="users" />
+```
+
+The API searches, sorts and pages:
+
+```vue
+<script setup lang="ts">
+const list = useLtList<Member>({
+  // { limit, offset, search, sort: 'lastName:asc' }; the second argument names the API's sort fields
+  fetch: (query, { signal }) => loadMembers({ query: toLtListParams(query, { name: 'lastName' }), signal }),
+  sort: { column: 'name', direction: 'asc' },
+});
+const columns: TableColumn<Member>[] = [
+  { accessorKey: 'name', enableSorting: true, header: 'Name' },
+  { accessorKey: 'score', enableSorting: true, header: 'Score', sortDescFirst: true },
+  { id: 'actions' },
+];
+</script>
+
+<template>
+  <LtDataTable caption="Members" :columns="columns" :list="list" :row-to="(row) => `/members/${row.id}`" selectable>
+    <template #actions-cell="{ row }"><MemberMenu :member="row.original" /></template>
+    <template #selection="{ rows, clear }"><UButton label="Delete" @click="remove(rows).then(clear)" /></template>
+  </LtDataTable>
+</template>
+```
+
+`fetch` answers with `{ items, totalCount }`, as nest-server's `findAndCount` does. It runs in the browser
+after the page is mounted; the server renders the loading state. After a change, call `list.refresh()`.
+
+- **Every row needs a key**: `id`, or the property or function in `rowKey`. Without one the list throws,
+  because a selection by position hits other rows after a reload.
+- **Sortable is what says `enableSorting: true`.** With `fetch`, only for columns the API can sort: the
+  browser has one page and would sort just that.
+- **A row is clickable** with `row-to` (the first column becomes a link) or `@row-click`. `row-to` takes a
+  path of the app and ignores any other address, because a stored `javascript:` link would run in the
+  session of whoever clicks it. An own `#<column>-cell` slot for the first column has to render the link itself.
+- **The selection holds visible rows only.** `selectionScope: 'all'` in `useLtList()` keeps it while paging;
+  a search still drops what it hides.
+- Column ids follow `UTable`: `accessorKey: 'profile.city'` has the id `profile_city`, also in `searchKeys`
+  and slot names.
+- Own layout, such as cards: use `useLtList()` alone. It has `rows`, `search`, `sort`, `page`, `state` and
+  the selection, and no markup.
+
+| `<LtDataTable>` | |
+|---|---|
+| Props | `columns`, `list` or `data` (with `rowKey`, `pageSize`, `loading`, `searchKeys`), `caption`, `labels`, `maxHeight` (the rows scroll, the header stays), `pageSizes`, `rowTo`, `searchable`, `selectable` |
+| Slots | `#<column>-cell`, `-header`, `-footer`, `#toolbar`, `#selection`, `#empty`, `#no-results`, `#error`, `#loading` |
+
+Defaults for the whole project go into `app.config.ts`. Texts are German or English through i18n; without
+i18n they are German unless set here:
+
+```ts
+export default defineAppConfig({
+  ltList: { emptyCell: '–', labels: { search: 'Search' }, pageSize: 50 },
+  ltConfirm: { labels: { cancel: 'Cancel', confirm: 'Confirm' } },
+});
+```
+
+If the project uses Nuxt UI's `experimental.componentDetection`, name the components the table and the
+dialog use, because Nuxt UI looks for them in the project's own files only:
+`componentDetection: ['Button', 'Checkbox', 'Input', 'Link', 'Modal', 'Pagination', 'Select', 'Table']`.
+
+### Confirm Dialog
+
+```ts
+const confirm = useLtConfirm(); // in setup
+
+async function remove(user: User) {
+  if (await confirm({ color: 'error', confirmLabel: 'Delete', title: `Delete ${user.name}?` })) {
+    await deleteUser(user.id);
+  }
+}
+```
+
+Only the confirming button answers `true`; Escape, a click beside the dialog and leaving the page answer
+`false`. With `color: 'error'` the focus starts on "Cancel". `requireText` makes the user type a text first.
+The app needs Nuxt UI's `<UApp>`, which shows the dialog.
+
+### Unsaved Changes
+
+```ts
+const form = reactive({ name: '' });
+const { markSaved } = useLtUnsavedChanges({ save, state: form });
+
+async function load() {
+  Object.assign(form, await getUser());
+  markSaved(); // what was loaded is not a change
+}
+async function save() {
+  const sent = { ...form }; // a deep copy for nested fields. What is typed while the request runs is not saved yet
+  await updateUser(sent); // throws when it fails: the page stays open
+  markSaved(sent);
+}
+```
+
+Leaving the page with changes asks first: stay, discard, or save and leave. The same goes for the back
+button, another record on the same page, and closing or reloading the tab, where the browser shows its own
+text. Without `save` the dialog offers only stay and discard.
+
+- **The page stays open when saving fails**: `save` throws, answers `false`, or leaves changes behind. A
+  `save` that catches its error and shows it itself is therefore safe, as long as it calls `markSaved()`
+  only after success.
+- `dirty` replaces `state` where the project already knows whether something changed.
+- For a form in a dialog or a tab, ask `if (await confirmLeave()) close()`.
+- `ask` replaces the dialog with the project's own.
+
 ### Web Share API
 
 ```vue
@@ -1580,6 +1698,9 @@ The package works **with or without** `@nuxtjs/i18n`:
 | `useLtTusUpload()` | TUS protocol file uploads with pause/resume |
 | `useLtFile()` | File utilities (size formatting, URLs, smaller image versions) |
 | `useLtShare()` | Web Share API with clipboard fallback |
+| `useLtList()` | Search, sort, paging, selection and states of a list, in the browser or through the API |
+| `useLtConfirm()` | Ask before an action, answers `true` or `false` |
+| `useLtUnsavedChanges()` | Ask before a page with unsaved input is left |
 | `useSystemSetup()` | First admin creation: setup status, HTTP-setup release + token (nest-server >= 12.4.0) |
 | `useLtAi()` | One-shot `prompt()` + streaming `promptStream()` for the nest-server AI module |
 | `useLtAiChat()` | Multi-turn chat state, streaming, budget summary, confirmation gate, `maxMessages` cap |
@@ -1597,6 +1718,7 @@ The package works **with or without** `@nuxtjs/i18n`:
 
 | Component | Description |
 |-----------|-------------|
+| `<LtDataTable>` | Table for a list, on Nuxt UI's `UTable` (Nuxt UI >= 4.13) |
 | `<LtTransitionFade>` | Opacity fade transition |
 | `<LtTransitionFadeScale>` | Fade with scale transition |
 | `<LtTransitionSlide>` | Slide from right transition |
@@ -1608,6 +1730,7 @@ The package works **with or without** `@nuxtjs/i18n`:
 | Utility | Description |
 |---------|-------------|
 | `tw` | Tailwind TypeScript helper |
+| `toLtListParams()` | `limit`, `offset`, `search` and `sort` for a list request |
 | `ltSha256()` | SHA256 hash function |
 | `ltArrayBufferToBase64Url()` | ArrayBuffer to base64url conversion |
 | `ltBase64UrlToUint8Array()` | Base64url to Uint8Array conversion |

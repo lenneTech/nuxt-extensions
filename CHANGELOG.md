@@ -6,6 +6,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 the scheme in the README section "Versioning": MAJOR is the Nuxt major, MINOR is a change you have
 to act on when you update, PATCH is a fix or addition you can take as it is.
 
+## [4.1.6] - 2026-12-28
+
+Nothing to change when you update. An app that uses none of the new parts downloads no additional JavaScript.
+
+### Added
+
+- **`<LtDataTable>` and `useLtList()`**: lists with search, sort, paging, a selection bound to the record and
+  separate states for loading, no data, no results and errors, for rows in the browser or a paged API. The
+  table needs Nuxt UI 4.13 or newer; `useLtList()` works without it, for cards or an own layout.
+  `toLtListParams()` builds the request parameters. README, "Lists and Tables".
+- **`useLtConfirm()`** asks before an action: focus on "Cancel" for destructive ones, optionally with a text
+  to type. README, "Confirm Dialog".
+- **`useLtUnsavedChanges()`** asks before a page with unsaved input is left, and keeps the page open when
+  saving fails. README, "Unsaved Changes".
+
+### Changed
+
+- Development only: tar 8.2.2 and minimatch 11.0.28 in the build tooling, `@vitejs/plugin-vue` and `vue-router`
+  for the component tests. The runtime dependency is unchanged.
+
 ## [4.1.5] - 2026-12-28
 
 Nothing to configure when you update. One thing to check: a page that shows personal data or a token,

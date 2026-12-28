@@ -65,6 +65,7 @@ export function resetStubReactiveStores(): void {
   stateRefs.clear();
   cookieRefsPerCall = false;
   nuxtAppStub = {};
+  ltListAppConfig = undefined;
   refreshNuxtDataCalls.length = 0;
 }
 
@@ -199,12 +200,19 @@ export async function refreshNuxtData(...args: unknown[]): Promise<void> {
   refreshNuxtDataCalls.push(args);
 }
 
+let ltListAppConfig: Record<string, unknown> | undefined;
+
+/** The project's `ltList` key of `app.config.ts`. Reset by `resetStubReactiveStores()`. */
+export function setStubLtListAppConfig(next: Record<string, unknown>): void {
+  ltListAppConfig = next;
+}
+
 /**
  * Minimal `useAppConfig` stub with the part of Nuxt UI's app config its runtime reads.
  * `useToast()` (Nuxt UI >= 4.13.0) calls it and takes `ui.icons.loading` for promise toasts.
  */
-export function useAppConfig(): { ui: { icons: Record<string, string> } } {
-  return { ui: { icons: { loading: 'i-lucide-loader-circle' } } };
+export function useAppConfig(): { ltList?: Record<string, unknown>; ui: { icons: Record<string, string> } } {
+  return { ltList: ltListAppConfig, ui: { icons: { loading: 'i-lucide-loader-circle' } } };
 }
 
 export { computed, getCurrentScope, onScopeDispose, reactive, readonly, ref, shallowReadonly, shallowRef, unref, watch };

@@ -10,8 +10,33 @@
       "passkeyRegisterFailed": "Passkey registration failed",
       "registerOptionsError": "Could not load registration options"
     },
+    "confirm": {
+      "cancel": "Cancel",
+      "confirm": "Confirm",
+      "requireText": "Type “[text]” to confirm",
+      "unsavedDescription": "If you leave the page now, your changes are lost.",
+      "unsavedDiscard": "Discard",
+      "unsavedSave": "Save",
+      "unsavedSaveFailed": "Saving failed. Your changes are still here.",
+      "unsavedStay": "Stay on the page",
+      "unsavedTitle": "Unsaved changes"
+    },
     "error": {
       "title": "Error"
+    },
+    "list": {
+      "clearSearch": "Clear search",
+      "empty": "No data available",
+      "error": "The data could not be loaded.",
+      "loading": "Loading data …",
+      "noResults": "No results for this search",
+      "pageSize": "Entries per page",
+      "range": "[from]–[to] of [total]",
+      "retry": "Try again",
+      "search": "Search",
+      "selectAll": "Select all rows on this page",
+      "selectRow": "Select row",
+      "selected": "[count] selected"
     },
     "share": {
       "copied": "Link copied",

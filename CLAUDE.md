@@ -31,6 +31,9 @@ src/
 | `useLtTusUpload()` | TUS resumable file uploads |
 | `useLtFile()` | File utilities (size formatting; file links on the API, the public URL also during SSR; `getImageUrl()` / `getImageSrcset()` for nest-server's `file.imageVariants`) |
 | `useLtShare()` | Web Share API with clipboard fallback |
+| `useLtList()` | Search, sort, paging, selection and states of a list; `<LtDataTable>` renders it |
+| `useLtConfirm()` | Ask before an action, answers `true` or `false` |
+| `useLtUnsavedChanges()` | Ask before a page with unsaved input is left |
 | `useLtErrorTranslation()` | Translate backend error codes |
 
 ### AI assistant (nest-server AI module)
@@ -935,9 +938,35 @@ tested in `test/html-compression.test.ts`; `check:consumer` (part of `release`) 
 **Image widths:** nest-server answers a `?w=` outside its list with 400, so `getImageUrl()` rounds up
 to an offered width. Never build `?w=` by hand.
 
+## Lists, Confirm Dialog, Unsaved Changes
+
+`useLtList()` (logic) and `<LtDataTable>` (Nuxt UI's `UTable` around it), `useLtConfirm()`,
+`useLtUnsavedChanges()`. Usage: README. **In a project, build a list with these** instead of an own table
+around `UTable`; what is missing belongs here. Tests: `test/use-lt-list.test.ts`, `test/list.test.ts`,
+`test/unsaved-changes.test.ts`, and `test/ui` (own `vitest.ui.config.ts`), which renders with the real
+Nuxt UI and a real router.
+
+- **Unused, they cost a project no JavaScript.** Never register them globally, import them in a plugin or
+  add a required dependency for them. `check:consumer` fails when a trace is in the bundle of an app that
+  uses none.
+- **Nuxt UI is an optional peer.** Below 4.13 or without it, `LtDataTable` is
+  `LtDataTableUnavailable.vue`, which says what is missing (`test/list-module.test.ts`). The dialog and
+  `useOverlay` are imported with the first question, never at the top of a file.
+- **Selection by key, never by position.** After a reload a position is another record; projects deleted
+  the wrong rows that way. `:get-row-id` and the throwing `keyOf()` hold this.
+- **An overtaken answer is dropped, a failed reload keeps the rows.** Loading, error, no data and no
+  results stay four states.
+- **Input is lost only when it was saved or given up.** `useLtUnsavedChanges()` answers "stay" whenever
+  something goes wrong, the question itself included, and does not trust a `save` that returned while
+  there are still changes: many catch their error and return.
+- **After an answer the guard is open for that one navigation only**, and closes again when the navigation
+  ends, in an error too (`router.onError`; `afterEach` does not run then).
+- **`rowTo` is untrusted**: it may hand on a stored address. Only paths of the app become a link.
+- **A new option needs two projects with opposite needs**; anything else is a slot.
+
 ## Transition Components and Tailwind 4
 
-The `LtTransition*` components are the only place this module uses Tailwind classes.
+The components are the only place this module uses Tailwind classes.
 
 - **Tailwind 4 syntax: `duration-(--start-duration)`, never `duration-[--start-duration]`.**
   Tailwind 4 compiles the v3 shorthand to `transition-duration: --start-duration`, which the browser

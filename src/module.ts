@@ -5,7 +5,17 @@
  * for lenne.tech projects.
  */
 
-import { addComponent, addImports, addPlugin, addRouteMiddleware, addServerHandler, createResolver, defineNuxtModule, tryResolveModule } from '@nuxt/kit';
+import {
+  addComponent,
+  addImports,
+  addPlugin,
+  addRouteMiddleware,
+  addServerHandler,
+  createResolver,
+  defineNuxtModule,
+  hasNuxtModuleCompatibility,
+  tryResolveModule,
+} from '@nuxt/kit';
 import { pathToFileURL } from 'node:url';
 
 import { isNodeServerPreset } from './runtime/server/lib/node-server-preset';
@@ -15,7 +25,7 @@ import type { LtExtensionsModuleOptions, LtExtensionsPublicRuntimeConfig } from 
 
 // Module meta
 export const name = '@lenne.tech/nuxt-extensions';
-export const version = '4.1.5';
+export const version = '4.1.6';
 export const configKey = 'ltExtensions';
 
 // Default cookie names — re-exported from auth-state so consumers can read
@@ -271,6 +281,10 @@ export default defineNuxtModule<LtExtensionsModuleOptions>({
       { name: 'useLtFile', from: resolve('./runtime/composables/use-lt-file') },
       { name: 'useLtTusUpload', from: resolve('./runtime/composables/use-lt-tus-upload') },
       { name: 'useLtShare', from: resolve('./runtime/composables/use-lt-share') },
+      { name: 'useLtConfirm', from: resolve('./runtime/composables/use-lt-confirm') },
+      { name: 'useLtUnsavedChanges', from: resolve('./runtime/composables/use-lt-unsaved-changes') },
+      { name: 'useLtList', from: resolve('./runtime/composables/use-lt-list') },
+      { name: 'toLtListParams', from: resolve('./runtime/lib/list') },
       { name: 'useSystemSetup', from: resolve('./runtime/composables/auth/use-system-setup') },
       // Utils
       { name: 'ltSha256', from: resolve('./runtime/utils/crypto') },
@@ -339,6 +353,15 @@ export default defineNuxtModule<LtExtensionsModuleOptions>({
         filePath: resolve(`./runtime/components/transition/${componentName}.vue`),
       });
     }
+
+    // `<LtDataTable>` imports Nuxt UI, an OPTIONAL peer, and needs its 4.13 table (keyboard access to
+    // rows, `aria-sort`). Without it the name points at a component that says so. Either costs an app
+    // that does not use the table nothing: a component nobody renders is not bundled.
+    const hasListUi = await hasNuxtModuleCompatibility('@nuxt/ui', '>=4.13.0', nuxt);
+    addComponent({
+      name: 'LtDataTable',
+      filePath: resolve(hasListUi ? './runtime/components/list/LtDataTable.vue' : './runtime/components/list/LtDataTableUnavailable.vue'),
+    });
 
     // Validate the resolved API URL once at app init rather than on every
     // buildLtApiUrl() call. Warnings are one-shot and shared with buildLtApiUrl,

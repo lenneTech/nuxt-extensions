@@ -24,7 +24,7 @@
  *   --keep  leave the temp project in place for inspection
  */
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { get } from "node:http";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -385,6 +385,17 @@ try {
   // A build can "succeed" while the module silently did nothing — assert it ran.
   if (!out.includes(pkg.name)) {
     console.error(`✗ the packed module never announced itself during the build — is it registered?`);
+    process.exit(1);
+  }
+
+  // The table and the dialog cost nothing where nobody uses them: this app does not, so no trace of
+  // their texts may be in what the browser loads. A plugin importing one of them would put it there.
+  const publicDir = join(dir, ".output", "public", "_nuxt");
+  const bundled = readdirSync(publicDir)
+    .filter((file) => file.endsWith(".js"))
+    .filter((file) => /lt\.(?:list|confirm)\./.test(readFileSync(join(publicDir, file), "utf8")));
+  if (bundled.length > 0) {
+    console.error(`✗ unused list or confirm code is in the browser bundle: ${bundled.join(", ")}`);
     process.exit(1);
   }
 

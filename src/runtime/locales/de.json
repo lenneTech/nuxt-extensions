@@ -10,8 +10,33 @@
       "passkeyRegisterFailed": "Passkey-Registrierung fehlgeschlagen",
       "registerOptionsError": "Konnte Registrierungsoptionen nicht laden"
     },
+    "confirm": {
+      "cancel": "Abbrechen",
+      "confirm": "Bestätigen",
+      "requireText": "Gib zur Bestätigung „[text]“ ein",
+      "unsavedDescription": "Wenn du die Seite jetzt verlässt, gehen deine Änderungen verloren.",
+      "unsavedDiscard": "Verwerfen",
+      "unsavedSave": "Speichern",
+      "unsavedSaveFailed": "Das Speichern ist fehlgeschlagen. Deine Änderungen sind noch da.",
+      "unsavedStay": "Auf der Seite bleiben",
+      "unsavedTitle": "Ungespeicherte Änderungen"
+    },
     "error": {
       "title": "Fehler"
+    },
+    "list": {
+      "clearSearch": "Suche leeren",
+      "empty": "Keine Daten vorhanden",
+      "error": "Die Daten konnten nicht geladen werden.",
+      "loading": "Daten werden geladen …",
+      "noResults": "Keine Treffer für diese Suche",
+      "pageSize": "Einträge pro Seite",
+      "range": "[from]–[to] von [total]",
+      "retry": "Erneut versuchen",
+      "search": "Suchen",
+      "selectAll": "Alle Zeilen dieser Seite auswählen",
+      "selectRow": "Zeile auswählen",
+      "selected": "[count] ausgewählt"
     },
     "share": {
       "copied": "Link kopiert",

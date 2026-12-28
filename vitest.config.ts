@@ -41,6 +41,8 @@ export default defineConfig({
   },
   test: {
     environment: 'happy-dom',
+    // `test/ui` renders with the real Nuxt UI, see vitest.ui.config.ts
+    exclude: ['test/ui/**'],
     include: ['test/**/*.test.ts'],
     server: {
       deps: {
@@ -63,6 +65,8 @@ export default defineConfig({
      * flag a `.test-d.ts` file is collected by nothing and silently proves nothing.
      */
     typecheck: {
+      // `tsc` cannot read the .vue files this module imports
+      checker: 'vue-tsc',
       enabled: true,
       include: ['test/**/*.test-d.ts'],
       tsconfig: './tsconfig.json',
